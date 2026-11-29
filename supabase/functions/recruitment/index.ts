@@ -137,7 +137,7 @@ async function verifyDocumentWithGemini(params: {
 - detected_doc_type: ระบุสั้นๆ เป็นภาษาไทยว่าเอกสารนี้คืออะไร
 - student_name_found: ชื่อ-นามสกุลนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
 - student_id_found: เลขประจำตัวนักเรียนที่ปรากฏในเอกสาร เช่น 33000 (ถ้าไม่พบให้เว้นว่าง "")
-- gpax_found: ตัวเลขเกรดเฉลี่ย (GPA หรือ GPAX) เช่น 3.97 (ถ้าอ่านไม่ได้ให้เป็น null)
+- gpax_found: ตัวเลขเกรดเฉลี่ย (GPA หรือ GPAX) เป็นข้อความ เช่น "3.97" (ถ้าอ่านไม่ได้ให้เว้นว่าง "")
 - conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ถ้ามี (ถ้าไม่มีให้เว้นว่าง "")
 - reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`
     : `คุณคือระบบตรวจสอบเอกสารรับสมัครสภานักเรียน โรงเรียนสรรพวิทยาคม
@@ -149,7 +149,7 @@ async function verifyDocumentWithGemini(params: {
 - detected_doc_type: ระบุสั้นๆ เป็นภาษาไทยว่าเอกสารนี้คืออะไร
 - student_name_found: ชื่อ-นามสกุลนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
 - student_id_found: เลขประจำตัวนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
-- gpax_found: null
+- gpax_found: ""
 - conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ เช่น "3 = ดีเยี่ยม" หรือ "ผ่าน" (ถ้าไม่พบให้เว้นว่าง "")
 - reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`;
 
@@ -185,18 +185,19 @@ async function verifyDocumentWithGemini(params: {
               detected_doc_type: { type: 'string' },
               student_name_found: { type: 'string' },
               student_id_found: { type: 'string' },
-              gpax_found: { type: ['number', 'null'] },
+              gpax_found: { type: 'string' },
               conduct_result_found: { type: 'string' },
               reason_th: { type: 'string' },
             },
-            required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'reason_th'],
+            required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'gpax_found', 'reason_th'],
           },
         },
       }),
     });
 
     if (!res.ok) {
-      console.warn('Gemini verify HTTP error:', res.status);
+      const errBody = await res.text().catch(() => '');
+      console.warn('Gemini verify HTTP error:', res.status, errBody.slice(0, 600));
       return {
         passed: true,
         status: 'warning',
@@ -205,8 +206,14 @@ async function verifyDocumentWithGemini(params: {
     }
 
     const payload = await res.json();
-    const outputs = Array.isArray(payload?.outputs) ? payload.outputs : [];
-    const textOut = outputs
+    const partsFromOutputs = Array.isArray(payload?.outputs) ? payload.outputs : [];
+    const partsFromSteps = Array.isArray(payload?.steps)
+      ? payload.steps.flatMap((s: { outputs?: unknown[]; content?: unknown[] }) =>
+          Array.isArray(s?.outputs) ? s.outputs : Array.isArray(s?.content) ? s.content : [],
+        )
+      : [];
+    const allParts = [...partsFromOutputs, ...partsFromSteps];
+    const textOut = allParts
       .filter((o: { type?: string; text?: string }) => o?.type === 'text' && typeof o.text === 'string')
       .map((o: { text: string }) => o.text)
       .join('')
@@ -221,11 +228,13 @@ async function verifyDocumentWithGemini(params: {
     }
 
     const parsed = JSON.parse(textOut);
+    const rawGpaxStr = String(parsed.gpax_found ?? '').replace(/[^\d.]/g, '').trim();
+    const parsedGpaxNum = rawGpaxStr ? Number(rawGpaxStr) : null;
     const extracted = {
       detected_doc_type: String(parsed.detected_doc_type || '').trim(),
       student_name_found: String(parsed.student_name_found || '').trim(),
       student_id_found: String(parsed.student_id_found || '').trim(),
-      gpax_found: typeof parsed.gpax_found === 'number' && Number.isFinite(parsed.gpax_found) ? parsed.gpax_found : null,
+      gpax_found: parsedGpaxNum !== null && Number.isFinite(parsedGpaxNum) && parsedGpaxNum >= 0 && parsedGpaxNum <= 4 ? parsedGpaxNum : null,
       conduct_result_found: String(parsed.conduct_result_found || '').trim(),
     };
 

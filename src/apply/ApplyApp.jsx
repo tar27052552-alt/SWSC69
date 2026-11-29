@@ -444,14 +444,27 @@ export default function ApplyApp() {
     [liveMergedMember, minGpax],
   );
 
-  const step1Done = useMemo(() => {
-    if (!selfForm) return false;
+  const step1Missing = useMemo(() => {
+    if (!selfForm) return ['ข้อมูลส่วนตัว'];
+    const missing = [];
+    if (!String(selfForm.nickname || '').trim()) missing.push('ชื่อเล่น');
     const sp = getStudyPlanConfig(selfForm.classroom);
     const hasPlan = sp.locked ? Boolean(sp.fixedPlan) : Boolean(selfForm.study_plan);
-    const gpaxNum = Number(selfForm.gpax);
-    return hasPlan && Number.isFinite(gpaxNum) && gpaxNum >= minGpax && Boolean(POSITION_MAP[selfForm.position_key]);
+    if (!hasPlan) missing.push('แผนการเรียน');
+    const gpaxStr = String(selfForm.gpax ?? '').trim();
+    const gpaxNum = gpaxStr === '' ? NaN : Number(gpaxStr);
+    if (!Number.isFinite(gpaxNum) || gpaxNum < minGpax || gpaxNum > 4) {
+      missing.push(`เกรดเฉลี่ยสะสม GPAX (ต้อง ≥ ${minGpax.toFixed(2)})`);
+    }
+    if (!String(selfForm.birth_date || '').trim()) missing.push('วัน/เดือน/ปีเกิด');
+    if (!String(selfForm.nationality || '').trim()) missing.push('สัญชาติ');
+    if (!String(selfForm.religion || '').trim()) missing.push('ศาสนา');
+    if (String(selfForm.phone || '').replace(/\D/g, '').length < 9) missing.push('เบอร์โทรศัพท์ (9–10 หลัก)');
+    if (!POSITION_MAP[selfForm.position_key]) missing.push('ตำแหน่งในพรรค');
+    return missing;
   }, [selfForm, minGpax]);
 
+  const step1Done = step1Missing.length === 0;
   const step2Done = Boolean(selfForm?.student_signature_data && hasOnlineGuardianConsent(liveMergedMember));
   const step3Done = Boolean(myMember?.doc_grade_path && myMember?.doc_conduct_path);
   const step4Done = Boolean(isMyMemberLocked);
@@ -495,6 +508,20 @@ export default function ApplyApp() {
 
   const goToWizardStep = (nextStep) => {
     const clamped = Math.min(4, Math.max(1, nextStep));
+    if (clamped > wizardStep) {
+      if (clamped >= 2 && !step1Done) {
+        showNotice('error', `กรุณากรอกข้อมูลในขั้นที่ 1 ให้ครบทุกช่องก่อนไปขั้นถัดไป — ยังขาด: ${step1Missing.join(', ')}`);
+        return;
+      }
+      if (clamped >= 3 && !step2Done) {
+        showNotice('error', 'กรุณาลงลายเซ็นนักเรียนและให้ผู้ปกครองกรอกข้อมูลพร้อมลงลายเซ็นในขั้นที่ 2 ให้เรียบร้อยก่อนไปขั้นถัดไป');
+        return;
+      }
+      if (clamped >= 4 && !step3Done) {
+        showNotice('error', 'กรุณาอัปโหลดเอกสารบังคับให้ครบทั้ง 2 ฉบับ (ปพ.6 และหลักฐานคุณลักษณะฯ) ในขั้นที่ 3 ก่อนไปขั้นตรวจสอบและส่ง');
+        return;
+      }
+    }
     if (selfForm && canEditMyForm) {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
       syncSelfFormToServer(selfForm);
@@ -985,11 +1012,80 @@ export default function ApplyApp() {
         )}
 
         {notice && (
-          <div className={`notice-bar notice-${notice.type}`}>
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} style={{ background: 'none', border: 'none', color: 'inherit' }}>
-              <X size={16} />
-            </button>
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            onClick={() => setNotice(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              background: 'rgba(15, 10, 26, 0.58)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 'min(440px, 100%)',
+                background: '#ffffff',
+                borderRadius: 20,
+                padding: '24px 22px 20px',
+                boxShadow: '0 24px 64px rgba(15, 10, 26, 0.32)',
+                border: `2px solid ${
+                  notice.type === 'error' ? '#fecdd3'
+                    : notice.type === 'warning' ? '#fde68a'
+                    : notice.type === 'success' ? '#a7f3d0'
+                    : '#e9d5ff'
+                }`,
+                textAlign: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: '50%',
+                  margin: '0 auto 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background:
+                    notice.type === 'error' ? '#ffe4e6'
+                      : notice.type === 'warning' ? '#fef3c7'
+                      : notice.type === 'success' ? '#d1fae5'
+                      : '#f3e8ff',
+                  color:
+                    notice.type === 'error' ? '#be123c'
+                      : notice.type === 'warning' ? '#b45309'
+                      : notice.type === 'success' ? '#047857'
+                      : '#6b21a8',
+                }}
+              >
+                {notice.type === 'success' ? <CheckCircle2 size={28} /> : <AlertCircle size={28} />}
+              </div>
+              <h3 style={{ margin: '0 0 8px', fontSize: 18, color: '#18181b' }}>
+                {notice.type === 'error' ? 'ไม่สามารถดำเนินการได้'
+                  : notice.type === 'warning' ? 'แจ้งเตือนสำคัญ'
+                  : notice.type === 'success' ? 'ดำเนินการเรียบร้อย'
+                  : 'แจ้งเพื่อทราบ'}
+              </h3>
+              <p style={{ margin: '0 0 18px', fontSize: 14.5, lineHeight: 1.65, color: '#3f3f46', wordBreak: 'break-word' }}>
+                {notice.text}
+              </p>
+              <button
+                type="button"
+                className="btn-purple"
+                style={{ width: '100%', justifyContent: 'center', padding: '11px 18px', fontSize: 15 }}
+                onClick={() => setNotice(null)}
+              >
+                ตกลง
+              </button>
+            </div>
           </div>
         )}
 
@@ -1593,10 +1689,10 @@ export default function ApplyApp() {
 
                       <div className="wizard-steps" role="tablist" aria-label="ขั้นตอนการสมัคร">
                         {[
-                          { id: 1, title: 'ข้อมูลส่วนตัว', done: step1Done },
-                          { id: 2, title: 'เซ็นชื่อ (นักเรียน+ผู้ปกครอง)', done: step2Done },
-                          { id: 3, title: 'แนบเอกสาร (2 ฉบับ)', done: step3Done },
-                          { id: 4, title: 'ตรวจสอบและส่ง', done: step4Done },
+                          { id: 1, title: 'ข้อมูลส่วนตัว', done: step1Done, locked: false },
+                          { id: 2, title: 'เซ็นชื่อ (นักเรียน+ผู้ปกครอง)', done: step2Done, locked: !step1Done },
+                          { id: 3, title: 'แนบเอกสาร (2 ฉบับ)', done: step3Done, locked: !step1Done || !step2Done },
+                          { id: 4, title: 'ตรวจสอบและส่ง', done: step4Done, locked: !step1Done || !step2Done || !step3Done },
                         ].map((s) => (
                           <button
                             key={s.id}
@@ -1604,10 +1700,11 @@ export default function ApplyApp() {
                             role="tab"
                             aria-selected={wizardStep === s.id}
                             className={`wizard-step-btn ${wizardStep === s.id ? 'active' : ''} ${s.done ? 'done' : ''}`}
+                            style={s.locked && wizardStep !== s.id ? { opacity: 0.58 } : undefined}
                             onClick={() => goToWizardStep(s.id)}
                           >
                             <span className="wizard-step-num">
-                              {s.done ? <Check size={14} /> : s.id}
+                              {s.done ? <Check size={14} /> : s.locked ? <Lock size={12} /> : s.id}
                             </span>
                             <span className="wizard-step-label">{s.title}</span>
                           </button>
