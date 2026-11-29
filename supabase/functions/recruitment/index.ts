@@ -153,59 +153,69 @@ async function verifyDocumentWithGemini(params: {
 - conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ เช่น "3 = ดีเยี่ยม" หรือ "ผ่าน" (ถ้าไม่พบให้เว้นว่าง "")
 - reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`;
 
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  const fileBase64 = bytesToBase64(fileBytes);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
+  const timer = setTimeout(() => controller.abort(), 24000);
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        input: [
-          { type: 'text', text: promptText },
-          {
-            type: isPdf ? 'document' : 'image',
-            data: bytesToBase64(fileBytes),
-            mime_type: mimeType,
-          },
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              readable: { type: 'boolean' },
-              is_valid_doc_type: { type: 'boolean' },
-              detected_doc_type: { type: 'string' },
-              student_name_found: { type: 'string' },
-              student_id_found: { type: 'string' },
-              gpax_found: { type: 'string' },
-              conduct_result_found: { type: 'string' },
-              reason_th: { type: 'string' },
-            },
-            required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'gpax_found', 'reason_th'],
-          },
+    let payload: Record<string, unknown> | null = null;
+    for (const modelName of modelsToTry) {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
         },
-      }),
-    });
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: modelName,
+          store: false,
+          input: [
+            { type: 'text', text: promptText },
+            {
+              type: isPdf ? 'document' : 'image',
+              data: fileBase64,
+              mime_type: mimeType,
+            },
+          ],
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                readable: { type: 'boolean' },
+                is_valid_doc_type: { type: 'boolean' },
+                detected_doc_type: { type: 'string' },
+                student_name_found: { type: 'string' },
+                student_id_found: { type: 'string' },
+                gpax_found: { type: 'string' },
+                conduct_result_found: { type: 'string' },
+                reason_th: { type: 'string' },
+              },
+              required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'gpax_found', 'reason_th'],
+            },
+          },
+        }),
+      });
 
-    if (!res.ok) {
+      if (res.ok) {
+        payload = await res.json();
+        break;
+      }
       const errBody = await res.text().catch(() => '');
-      console.warn('Gemini verify HTTP error:', res.status, errBody.slice(0, 600));
+      console.warn(`Gemini verify HTTP error (${modelName}):`, res.status, errBody.slice(0, 400));
+      // Retry next model on 503/429/404/500
+      if (![429, 500, 502, 503, 504, 404].includes(res.status)) break;
+    }
+
+    if (!payload) {
       return {
         passed: true,
         status: 'warning',
         message: 'อัปโหลดเอกสารแล้ว (ระบบตรวจเอกสารอัตโนมัติไม่ว่างชั่วคราว — รอคณะกรรมการตรวจด้วยตนเอง)',
       };
     }
-
-    const payload = await res.json();
     const partsFromOutputs = Array.isArray(payload?.outputs) ? payload.outputs : [];
     const partsFromSteps = Array.isArray(payload?.steps)
       ? payload.steps.flatMap((s: { outputs?: unknown[]; content?: unknown[] }) =>
