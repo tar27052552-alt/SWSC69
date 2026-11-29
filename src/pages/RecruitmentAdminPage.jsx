@@ -129,7 +129,7 @@ export default function RecruitmentAdminPage() {
   }, [applyOverviewData]);
 
   useEffect(() => {
-    if (!isAdmin) return undefined;
+    if (!canManageRecruitment) return undefined;
     let active = true;
     callRecruitment({ action: 'admin_overview' })
       .then((data) => {
@@ -142,7 +142,7 @@ export default function RecruitmentAdminPage() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [isAdmin, applyOverviewData]);
+  }, [canManageRecruitment, applyOverviewData]);
 
   const targetCount = Number(settings?.target_member_count || DEFAULT_TARGET_MEMBERS);
   const minGpax = Number(settings?.min_gpax ?? DEFAULT_MIN_GPAX);

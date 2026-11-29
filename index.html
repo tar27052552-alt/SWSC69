@@ -3212,7 +3212,7 @@
           <a href="#/suggestions"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg></span> ข้อเสนอแนะ/ร้องเรียน</a>
           <a href="#/documents"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span> เอกสารวิชาการ</a>
           <a href="./portfolios/"><span class="nav-gold-icon" aria-hidden="true">🏆</span> ผลงานสภานักเรียน</a>
-        <a href="/learn/"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18V3h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 3 4 4 0 0 0-4-3Z"/></svg></span> บทเรียนพลเมือง DNA</a>
+        <a href="./learn/"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18V3h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 3 4 4 0 0 0-4-3Z"/></svg></span> บทเรียนพลเมือง DNA</a>
         </div>
       </li>
       <li class="nav-item">
@@ -3258,7 +3258,7 @@
         <a href="#/suggestions" onclick="closeMobile()"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h6"/></svg></span> ข้อเสนอแนะ/ร้องเรียน</a>
         <a href="#/documents" onclick="closeMobile()"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span> เอกสารวิชาการ</a>
         <a href="./portfolios/" onclick="closeMobile()"><span class="nav-gold-icon" aria-hidden="true">🏆</span> ผลงานสภานักเรียน</a>
-        <a href="/learn/" onclick="closeMobile()"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18V3h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 3 4 4 0 0 0-4-3Z"/></svg></span> บทเรียนพลเมือง DNA</a>
+        <a href="./learn/" onclick="closeMobile()"><span class="nav-gold-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="url(#royalGoldGrad)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18V3h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5v15h-5a4 4 0 0 0-4 3 4 4 0 0 0-4-3Z"/></svg></span> บทเรียนพลเมือง DNA</a>
       </div>
     </div>
 
@@ -5529,7 +5529,7 @@
     el.innerHTML = carouselItems.map((n, i) => {
       const img = n.image_url ? transformGoogleDriveUrl(n.image_url) : FALLBACK_IMG;
       const isActive = i === activeIdx;
-      return `<div onclick="carouselGoTo(${i});restartCarouselTimer()" title="${n.headline||''}" style="
+      return `<div onclick="carouselGoTo(${i});restartCarouselTimer()" title="${escapeHtml(n.headline||'')}" style="
         flex-shrink:0; width:90px; height:60px; border-radius:6px; overflow:hidden; cursor:pointer;
         border:${isActive ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)'};
         opacity:${isActive ? 1 : 0.6}; transition:all 0.25s;
@@ -5565,7 +5565,7 @@
     if (slidesEl) {
       slidesEl.innerHTML = carouselItems.map(n => {
         const img = transformGoogleDriveUrl(n.image_url, 1200);
-        return `<div onclick="showNewsPopup('${n.id}')" class="carousel-slide-item" style="
+        return `<div onclick="showNewsPopup('${escapeHtml(n.id)}')" class="carousel-slide-item" style="
           flex-shrink:0; width:100%; height:100%; cursor:pointer; position:relative; overflow:hidden;
           background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
         ">

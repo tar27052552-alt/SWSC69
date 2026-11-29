@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
-import React, { Suspense, lazy } from 'react';
+import { useEffect, Suspense, lazy } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import PageTracker from './components/PageTracker';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { canManageDepartment } from './lib/councilPermissions';
 
 // Lazy load pages for code-splitting (improves initial load performance)
 const LoginPage = lazy(() => import('./pages/LoginPage'));
@@ -46,10 +46,11 @@ const PageLoader = () => (
   </div>
 );
 
-function PrivateRoute({ children }) {
+function PrivateRoute({ children, allowed }) {
   const { user, authReady } = useAuth();
   if (!authReady) return <PageLoader />;
   if (!user) return <Navigate to="/login" replace />;
+  if (allowed && !allowed(user)) return <Navigate to="/dashboard" replace />;
   return <Layout>{children}</Layout>;
 }
 
@@ -143,9 +144,9 @@ function AppRoutes() {
           <Route path="/settings" element={<PrivateRoute><SettingsPage /></PrivateRoute>} />
           <Route path="/submit-news" element={<PrivateRoute><SubmitNewsPage /></PrivateRoute>} />
           <Route path="/admin" element={<PrivateRoute><AdminPage /></PrivateRoute>} />
-          <Route path="/admin-announcements" element={<PrivateRoute><AnnouncementsPage /></PrivateRoute>} />
-          <Route path="/admin-videos" element={<PrivateRoute><ManageVideosPage /></PrivateRoute>} />
-          <Route path="/admin-policies" element={<PrivateRoute><ManagePoliciesPage /></PrivateRoute>} />
+          <Route path="/admin-announcements" element={<PrivateRoute allowed={(u) => canManageDepartment(u, 5)}><AnnouncementsPage /></PrivateRoute>} />
+          <Route path="/admin-videos" element={<PrivateRoute allowed={(u) => canManageDepartment(u, 9)}><ManageVideosPage /></PrivateRoute>} />
+          <Route path="/admin-policies" element={<PrivateRoute allowed={(u) => ['admin', 'president'].includes(u.role)}><ManagePoliciesPage /></PrivateRoute>} />
           <Route path="/admin-learning" element={<PrivateRoute><LearningAdminPage /></PrivateRoute>} />
           <Route path="/admin-portfolios" element={<PrivateRoute><ManagePortfoliosPage /></PrivateRoute>} />
           <Route path="/admin-recruitment" element={<PrivateRoute><RecruitmentAdminPage /></PrivateRoute>} />
