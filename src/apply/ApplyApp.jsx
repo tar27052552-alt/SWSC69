@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Award, Calendar, Camera,
-  Check, CheckCircle2, Clock, Cloud, CloudOff, Copy, Edit3, Eye, FileText, Lock, LogIn,
+  AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Award, BookOpen, Calendar, Camera,
+  Check, CheckCircle2, Clock, Cloud, CloudOff, Copy, Edit3, ExternalLink, Eye, FileText, Lock, LogIn,
   LogOut, Megaphone, PenTool, Plus, Printer, RefreshCw, Send, ShieldCheck, Trash2, Upload,
   UserPlus, Users, X,
 } from 'lucide-react';
@@ -148,6 +148,8 @@ export default function ApplyApp() {
   const [showCreateParty, setShowCreateParty] = useState(false);
   const [pdpaChecked, setPdpaChecked] = useState(false);
   const [pdpaAcceptedFor, setPdpaAcceptedFor] = useState('');
+  const [pledgeChecked, setPledgeChecked] = useState(false);
+  const [showManualDetails, setShowManualDetails] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -204,15 +206,15 @@ export default function ApplyApp() {
   const allowedDomain = settings.allowed_email_domain || ALLOWED_EMAIL_DOMAIN;
   const countdown = useCountdown(settings.open_at, settings.deadline_at);
   const isUpcoming = settingsLoaded && Boolean(settings.is_open) && countdown?.phase === 'upcoming';
-  const isRegOpen = settingsLoaded
-    && Boolean(settings.is_open)
-    && !countdown?.expired
-    && !isUpcoming;
   const openDateLabel = formatThaiShortDate(settings.open_at);
   const closeDateLabel = formatThaiShortDate(settings.deadline_at);
 
   const userEmail = String(session?.user?.email || '').trim().toLowerCase();
   const isSchoolUser = Boolean(session && isValidSchoolEmail(userEmail, allowedDomain));
+  const isRegOpen = settingsLoaded
+    && Boolean(settings.is_open)
+    && !countdown?.expired
+    && (!isUpcoming || userEmail === '32650@sappha.ac.th');
   const hasAcceptedPdpa = useMemo(() => {
     if (!userEmail) return false;
     if (pdpaAcceptedFor === userEmail) return true;
@@ -2172,25 +2174,108 @@ export default function ApplyApp() {
 
                     {/* Confirmation Modal Before Locking Individual Application */}
                     {submitConfirmOpen && createPortal(
-                      <div className="sig-fs-backdrop" role="dialog" aria-modal="true" onClick={(e) => { if (e.target === e.currentTarget) setSubmitConfirmOpen(false); }}>
+                      <div
+                        className="sig-fs-backdrop"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="ยืนยันการส่งใบสมัครและคำรับรองการเป็นคณะกรรมการสภานักเรียน"
+                        onClick={(e) => {
+                          if (e.target === e.currentTarget && !busy) {
+                            setSubmitConfirmOpen(false);
+                            setPledgeChecked(false);
+                            setShowManualDetails(false);
+                          }
+                        }}
+                      >
                         <div className="wizard-confirm-modal">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#4a1270', marginBottom: 10 }}>
                             <ShieldCheck size={24} />
-                            <h3 style={{ margin: 0, fontSize: 18 }}>ยืนยันการส่งใบสมัครของฉัน?</h3>
+                            <h3 style={{ margin: 0, fontSize: 18 }}>ยืนยันการส่งใบสมัครและคำรับรองการปฏิบัติหน้าที่</h3>
                           </div>
-                          <p style={{ margin: '0 0 14px', fontSize: 14, color: '#3f3f46', lineHeight: 1.6 }}>
-                            เมื่อกดยืนยัน ระบบจะบันทึกและ<strong>ล็อกใบสมัครของคุณทันที</strong> ทั้งคุณและหัวหน้าพรรคจะไม่สามารถแก้ไขข้อมูลหรือเอกสารได้อีก (ยกเว้น คณะกรรมการสภานักเรียน กดส่งตีกลับให้แก้ไข)
+                          <p style={{ margin: '0 0 12px', fontSize: 13.5, color: '#3f3f46', lineHeight: 1.6 }}>
+                            เมื่อกดยืนยัน ระบบจะบันทึกและ<strong>ล็อกใบสมัครของคุณทันที</strong> ทั้งคุณและหัวหน้าพรรคจะไม่สามารถแก้ไขข้อมูลหรือเอกสารได้อีก (ยกเว้นคณะกรรมการสภานักเรียนกดส่งตีกลับให้แก้ไข)
                           </p>
+
+                          <div style={{ marginBottom: 12 }}>
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              style={{ width: '100%', justifyContent: 'space-between', fontSize: 13.5, padding: '9px 14px' }}
+                              onClick={() => setShowManualDetails((prev) => !prev)}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 700, color: '#4a1270' }}>
+                                <BookOpen size={15} /> ดูรายละเอียดตามคู่มือสภานักเรียน (9 หลักการทำงาน)
+                              </span>
+                              <span style={{ fontSize: 12, color: '#6b21a8', fontWeight: 700 }}>
+                                {showManualDetails ? 'ซ่อนรายละเอียด' : 'เปิดอ่าน'}
+                              </span>
+                            </button>
+
+                            {showManualDetails && (
+                              <div className="manual-pledge-box">
+                                <div className="manual-pledge-title">
+                                  หลักการทำงาน 9 ประการของคณะกรรมการสภานักเรียน (คู่มือฉบับปี พ.ศ. 2569)
+                                </div>
+                                <ol className="manual-pledge-list">
+                                  <li><strong>เป็นประชาธิปไตยทั้งกายและใจ</strong> — รับฟังเสียงส่วนรวมและขับเคลื่อนโรงเรียนด้วยกระบวนการประชาธิปไตย</li>
+                                  <li><strong>รู้ขอบเขตหน้าที่ของตนเองชัดเจน</strong> — เข้าใจบทบาทในตำแหน่ง/ฝ่ายที่ได้รับมอบหมาย</li>
+                                  <li><strong>ทำงานเป็นทีมและการแบ่งงานกันทำ</strong> — ร่วมมือช่วยเหลือกันทั้งพรรค ไม่ทิ้งภาระให้ใครคนเดียว</li>
+                                  <li><strong>ยึดกฎระเบียบในการปฏิบัติหน้าที่</strong> — ปฏิบัติตามระเบียบโรงเรียนและระเบียบสภานักเรียนอย่างเคร่งครัด</li>
+                                  <li><strong>ประสานความร่วมมือ</strong> — ติดต่อประสานงานกับครู ผู้บริหาร นักเรียน และหน่วยงานอย่างสุภาพรอบคอบ</li>
+                                  <li><strong>รู้จักปรึกษาหารือ</strong> — เมื่อไม่แน่ใจให้ปรึกษาครูที่ปรึกษาและคณะทำงานร่วมกัน</li>
+                                  <li><strong>รับผิดชอบร่วมกัน</strong> — ร่วมรับผิดชอบทั้งความสำเร็จและการแก้ไขปัญหาในนามหมู่คณะ</li>
+                                  <li><strong>จำ เข้าใจ ริเริ่ม และสร้างสรรค์</strong> — เรียนรู้งานและต่อยอดกิจกรรมที่เป็นประโยชน์ต่อนักเรียน</li>
+                                  <li><strong>ไม่ทิ้งการเรียน เพียรแบ่งเวลา</strong> — บริหารเวลาเรียนและงานสภานักเรียนให้สมดุล มีวินัยในตนเอง</li>
+                                </ol>
+                                <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #ece3f5', display: 'flex', justifyContent: 'flex-end' }}>
+                                  <a
+                                    href={`${homeUrl}#/manual`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700, color: '#6b21a8', textDecoration: 'none' }}
+                                  >
+                                    <ExternalLink size={13} /> เปิดอ่านคู่มือปฏิบัติงานสภานักเรียนฉบับเต็ม
+                                  </a>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          <label className="pdpa-consent-check" style={{ marginBottom: 14 }}>
+                            <input
+                              type="checkbox"
+                              checked={pledgeChecked}
+                              onChange={(e) => setPledgeChecked(e.target.checked)}
+                            />
+                            <span>
+                              ข้าพเจ้ายินยอมและมีความพร้อมที่จะปฏิบัติหน้าที่<strong>คณะกรรมการสภานักเรียนโรงเรียนสรรพวิทยาคม</strong> อย่างเต็มความสามารถ ยึดมั่นในหลักการทำงาน 9 ประการ และปฏิบัติตามระเบียบและคู่มือสภานักเรียนอย่างเคร่งครัด
+                            </span>
+                          </label>
+
                           {notice?.type === 'error' && (
                             <div className="notice-bar notice-error" style={{ marginBottom: 14 }}>
                               <span>{notice.text}</span>
                             </div>
                           )}
                           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-                            <button type="button" className="btn-outline" disabled={busy} onClick={() => setSubmitConfirmOpen(false)}>
+                            <button
+                              type="button"
+                              className="btn-outline"
+                              disabled={busy}
+                              onClick={() => {
+                                setSubmitConfirmOpen(false);
+                                setPledgeChecked(false);
+                                setShowManualDetails(false);
+                              }}
+                            >
                               กลับไปตรวจอีกครั้ง
                             </button>
-                            <button type="button" className="btn-purple" disabled={busy} onClick={handleSubmitMyApplication}>
+                            <button
+                              type="button"
+                              className="btn-purple"
+                              disabled={busy || !pledgeChecked}
+                              onClick={handleSubmitMyApplication}
+                            >
                               <Send size={15} /> {busy ? 'กำลังส่ง...' : 'ยืนยันและส่งใบสมัครทันที'}
                             </button>
                           </div>
