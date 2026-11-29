@@ -370,6 +370,21 @@ const REQUIRED_POSITIONS = [
   { key: 'av', label: 'ฝ่ายโสตทัศนศึกษา', maxSlots: null },
 ];
 const POSITION_MAP = Object.fromEntries(REQUIRED_POSITIONS.map((p) => [p.key, p]));
+const POSITION_ORDER = Object.fromEntries(REQUIRED_POSITIONS.map((p, idx) => [p.key, idx]));
+
+function sortMembersByManualOrder<T extends { position_key?: string | null; is_leader?: boolean | null; sort_order?: number | null; created_at?: string | null }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const posA = POSITION_ORDER[String(a.position_key || '')] ?? 999;
+    const posB = POSITION_ORDER[String(b.position_key || '')] ?? 999;
+    if (posA !== posB) return posA - posB;
+    const leaderDiff = Number(Boolean(b.is_leader)) - Number(Boolean(a.is_leader));
+    if (leaderDiff !== 0) return leaderDiff;
+    const sortA = Number(a.sort_order ?? 9999);
+    const sortB = Number(b.sort_order ?? 9999);
+    if (sortA !== sortB) return sortA - sortB;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+}
 
 function fail(error: string, status = 400) {
   return jsonResponse({ error }, status);
@@ -525,7 +540,10 @@ Deno.serve(async (req) => {
             byParty[m.party_id] = byParty[m.party_id] || [];
             byParty[m.party_id].push(m);
           }
-          approvedParties = parties.map((p) => ({ ...p, members: byParty[p.id] || [] }));
+          approvedParties = parties.map((p) => ({
+            ...p,
+            members: sortMembersByManualOrder((byParty[p.id] || []) as Array<{ position_key?: string | null; is_leader?: boolean | null; sort_order?: number | null; created_at?: string | null }>),
+          }));
         }
       }
       return jsonResponse({ settings, approvedParties });
@@ -556,7 +574,7 @@ Deno.serve(async (req) => {
           .order('created_at', { ascending: true });
         if (mErr) throw mErr;
 
-        return jsonResponse({ settings, parties: parties || [], members: members || [] });
+        return jsonResponse({ settings, parties: parties || [], members: sortMembersByManualOrder(members || []) });
       }
 
       if (action === 'admin_update_settings') {
@@ -828,7 +846,7 @@ Deno.serve(async (req) => {
         eligibleStudent,
         party: party || null,
         myMember,
-        members: members || [],
+        members: sortMembersByManualOrder(members || []),
       };
     };
 
@@ -1028,9 +1046,9 @@ Deno.serve(async (req) => {
 
     if (action === 'upsert_member') {
       if (!isPartyEditable) return fail('ไม่สามารถแก้ไขข้อมูลหลังส่งใบสมัครแล้วได้ (รอผลตรวจจาก คณะกรรมการสภานักเรียน)', 409);
-      const targetId = body.memberId ? String(body.memberId) : null;
-      const isSelf = !targetId || targetId === existingMember.id;
-      if (!isSelf && !isLeader) return fail('เฉพาะหัวหน้าพรรคเท่านั้นที่เพิ่ม/แก้ไขข้อมูลสมาชิกคนอื่นได้', 403);
+      const targetId = body.memberId ? String(body.memberId) : existingMember.id;
+      const isSelf = targetId === existingMember.id;
+      if (!isSelf) return fail('สมาชิกแต่ละคนต้องกรอกและแก้ไขข้อมูลใบสมัครด้วยบัญชีของตนเองเท่านั้น', 403);
 
       const posKey = POSITION_MAP[String(body.position_key || '')] ? String(body.position_key) : '';
       const gpaxVal = body.gpax === '' || body.gpax === null || body.gpax === undefined ? null : Number(body.gpax);
@@ -1229,7 +1247,7 @@ Deno.serve(async (req) => {
       const mimeType = String(body.mimeType || '');
       if (!isUuid(targetId) || !ALLOWED_DOC_TYPES.has(docType)) return fail('ประเภทเอกสารไม่ถูกต้อง');
       if (!ALLOWED_MIME_TYPES.has(mimeType)) return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
-      if (targetId !== existingMember.id && !isLeader) return fail('ไม่มีสิทธิ์อัปโหลดเอกสารแทนสมาชิกคนอื่น', 403);
+      if (targetId !== existingMember.id) return fail('สมาชิกแต่ละคนต้องอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น', 403);
 
       const { data: target } = await admin
         .from('recruitment_members')
@@ -1257,8 +1275,8 @@ Deno.serve(async (req) => {
       if (!isUuid(targetId) || !['grade', 'conduct'].includes(docType)) {
         return fail('ประเภทเอกสารสำหรับตรวจสอบไม่ถูกต้อง');
       }
-      if (targetId !== existingMember.id && !isLeader) {
-        return fail('ไม่มีสิทธิ์ตรวจสอบเอกสารของสมาชิกคนอื่น', 403);
+      if (targetId !== existingMember.id) {
+        return fail('สมาชิกแต่ละคนต้องตรวจสอบและอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น', 403);
       }
       if (!path || !isValidMemberStoragePath(path, myParty.id, targetId)) {
         return fail('เส้นทางไฟล์ไม่ถูกต้อง', 403);

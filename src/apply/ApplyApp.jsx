@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertCircle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Award, BookOpen, Calendar, Camera,
-  Check, CheckCircle2, Clock, Cloud, CloudOff, Copy, Edit3, ExternalLink, Eye, FileText, Lock, LogIn,
+  AlertCircle, ArrowLeft, ArrowRight, Award, BookOpen, Calendar, Camera,
+  Check, CheckCircle2, Clock, Cloud, CloudOff, Copy, ExternalLink, Eye, FileText, Lock, LogIn,
   LogOut, Megaphone, PenTool, Plus, Printer, RefreshCw, Send, ShieldCheck, Trash2, Upload,
   UserPlus, Users, X,
 } from 'lucide-react';
@@ -187,7 +187,7 @@ export default function ApplyApp() {
     classroom: 'ม.4/1',
   });
 
-  const [editingMember, setEditingMember] = useState(null);
+  const [viewingMemberId, setViewingMemberId] = useState(null);
   const [selfForm, setSelfForm] = useState(null);
   const [partyForm, setPartyForm] = useState(null);
   const [uploadingKey, setUploadingKey] = useState('');
@@ -419,23 +419,10 @@ export default function ApplyApp() {
   const party = myState?.party || null;
   const myMember = myState?.myMember || null;
   const members = useMemo(() => myState?.members || [], [myState?.members]);
-
-  const moveMemberOrder = async (index, delta) => {
-    const nextIdx = index + delta;
-    if (nextIdx < 0 || nextIdx >= members.length) return;
-    const ids = members.map((m) => m.id);
-    [ids[index], ids[nextIdx]] = [ids[nextIdx], ids[index]];
-    setBusy(true);
-    setNotice(null);
-    try {
-      const data = await callRecruitment({ action: 'reorder_members', orderedIds: ids });
-      setMyState(data);
-    } catch (err) {
-      showNotice('error', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const viewingMember = useMemo(
+    () => (viewingMemberId ? members.find((m) => m.id === viewingMemberId) || null : null),
+    [viewingMemberId, members],
+  );
 
   const isLeader = Boolean(myMember?.is_leader || (party && party.leader_auth_user_id === session?.user?.id));
   const isEditable = Boolean(party && ['draft', 'revision_requested'].includes(party.status));
@@ -588,13 +575,11 @@ export default function ApplyApp() {
     if (!file) return;
     const target = members.find((m) => m.id === memberId) || myMember;
     const rawGpax =
-      editingMember?.memberId === memberId && editingMember.gpax !== '' && editingMember.gpax !== null && editingMember.gpax !== undefined
-        ? Number(editingMember.gpax)
-        : memberId === myMember?.id && selfForm.gpax !== '' && selfForm.gpax !== null && selfForm.gpax !== undefined
-          ? Number(selfForm.gpax)
-          : target?.gpax !== null && target?.gpax !== undefined && target?.gpax !== ''
-            ? Number(target.gpax)
-            : null;
+      memberId === myMember?.id && selfForm.gpax !== '' && selfForm.gpax !== null && selfForm.gpax !== undefined
+        ? Number(selfForm.gpax)
+        : target?.gpax !== null && target?.gpax !== undefined && target?.gpax !== ''
+          ? Number(target.gpax)
+          : null;
     const expectedGpax = rawGpax !== null && Number.isFinite(rawGpax) ? rawGpax : null;
 
     if (docType === 'grade' && expectedGpax === null) {
@@ -662,23 +647,6 @@ export default function ApplyApp() {
       await callRecruitment({ action: 'update_party', ...partyForm });
       await loadMyState();
       showNotice('success', 'บันทึกข้อมูลและนโยบายพรรคเรียบร้อยแล้ว');
-    } catch (err) {
-      showNotice('error', err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveModalMember = async (e) => {
-    e.preventDefault();
-    if (!editingMember) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      await callRecruitment({ action: 'upsert_member', ...editingMember });
-      setEditingMember(null);
-      await loadMyState();
-      showNotice('success', editingMember.memberId ? 'อัปเดตข้อมูลสมาชิกแล้ว' : 'เพิ่มสมาชิกเข้าพรรคเรียบร้อยแล้ว');
     } catch (err) {
       showNotice('error', err.message);
     } finally {
@@ -1284,8 +1252,8 @@ export default function ApplyApp() {
                           <h3 className="apply-card-title" style={{ marginBottom: 4 }}>รายชื่อสมาชิกพรรค ({members.length} / {targetCount} คน)</h3>
                           <p className="apply-card-sub" style={{ margin: 0 }}>
                             {isLeader
-                              ? 'แชร์ลิงก์เชิญหรือรหัสเชิญให้เพื่อนกดเข้าร่วมพรรคด้วยตนเอง • หัวหน้าพรรคสามารถช่วยแก้ไขข้อมูล/จัดลำดับ 1–29 และลบสมาชิกได้'
-                              : 'รายชื่อสมาชิกทั้งหมดในพรรค (หากมีข้อมูลผิดพลาด สามารถแจ้งหัวหน้าพรรคหรือแก้ไขของตัวเองในแท็บที่ 2 ได้)'}
+                              ? 'แชร์ลิงก์เชิญหรือรหัสเชิญให้เพื่อนกดเข้าร่วมพรรคด้วยตนเอง • รายชื่อเรียงอัตโนมัติตามฝ่ายในคู่มือสภานักเรียน • หัวหน้าพรรคสามารถดูข้อมูล/ดูไฟล์เอกสาร และลบสมาชิกได้'
+                              : 'รายชื่อสมาชิกทั้งหมดในพรรค (เรียงตามฝ่ายในคู่มือสภานักเรียน • แก้ไขข้อมูลของตนเองได้ที่แท็บ "ใบสมัครของฉัน")'}
                           </p>
                         </div>
                       </div>
@@ -1309,33 +1277,7 @@ export default function ApplyApp() {
                               return (
                                 <tr key={m.id}>
                                   <td style={{ whiteSpace: 'nowrap' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                      <strong>{idx + 1}</strong>
-                                      {isLeader && isEditable && (
-                                        <span style={{ display: 'inline-flex', gap: 2 }}>
-                                          <button
-                                            type="button"
-                                            className="btn-outline"
-                                            title="เลื่อนขึ้น"
-                                            disabled={busy || idx === 0}
-                                            style={{ padding: '2px 5px', borderRadius: 6 }}
-                                            onClick={() => moveMemberOrder(idx, -1)}
-                                          >
-                                            <ArrowUp size={12} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className="btn-outline"
-                                            title="เลื่อนลง"
-                                            disabled={busy || idx === members.length - 1}
-                                            style={{ padding: '2px 5px', borderRadius: 6 }}
-                                            onClick={() => moveMemberOrder(idx, 1)}
-                                          >
-                                            <ArrowDown size={12} />
-                                          </button>
-                                        </span>
-                                      )}
-                                    </div>
+                                    <strong>{idx + 1}</strong>
                                   </td>
                                   <td>
                                     <div style={{ fontWeight: 700 }}>
@@ -1379,35 +1321,14 @@ export default function ApplyApp() {
                                   </td>
                                   <td>
                                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                      {(isLeader || m.id === myMember?.id) && isEditable && !comp.submitted && (
+                                      {(isLeader || m.id === myMember?.id) && (
                                         <button
                                           type="button"
                                           className="btn-outline"
                                           style={{ padding: '5px 10px', fontSize: 12.5 }}
-                                          onClick={() => setEditingMember({
-                                            memberId: m.id,
-                                            email: m.email,
-                                            prefix: m.prefix || 'นาย',
-                                            full_name: m.full_name || '',
-                                            nickname: m.nickname || '',
-                                            student_id: m.student_id || '',
-                                            classroom: m.classroom || 'ม.4/1',
-                                            study_plan: m.study_plan || '',
-                                            birth_date: m.birth_date || '',
-                                            nationality: m.nationality || 'ไทย',
-                                            religion: m.religion || 'พุทธ',
-                                            experience: m.experience || '',
-                                            is_special_room: Boolean(m.is_special_room),
-                                            special_room_or_club: m.special_room_or_club || '',
-                                            gpax: m.gpax ?? '',
-                                            phone: m.phone || '',
-                                            position_key: m.position_key || 'academic',
-                                            doc_grade_path: m.doc_grade_path,
-                                            doc_conduct_path: m.doc_conduct_path,
-                                            doc_consent_path: m.doc_consent_path,
-                                          })}
+                                          onClick={() => setViewingMemberId(m.id)}
                                         >
-                                          <Edit3 size={13} /> แก้ไข
+                                          <Eye size={13} /> ดูข้อมูล
                                         </button>
                                       )}
                                       {isEditable && ((isLeader && !m.is_leader) || (!isLeader && m.id === myMember?.id)) && (
@@ -1437,30 +1358,6 @@ export default function ApplyApp() {
                               <div className="apply-member-card-top">
                                 <div className="apply-member-card-rank">
                                   <span className="apply-member-num">#{idx + 1}</span>
-                                  {isLeader && isEditable && (
-                                    <span style={{ display: 'inline-flex', gap: 4 }}>
-                                      <button
-                                        type="button"
-                                        className="btn-outline"
-                                        title="เลื่อนขึ้น"
-                                        disabled={busy || idx === 0}
-                                        style={{ padding: '4px 7px', borderRadius: 8, minHeight: 30 }}
-                                        onClick={() => moveMemberOrder(idx, -1)}
-                                      >
-                                        <ArrowUp size={13} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn-outline"
-                                        title="เลื่อนลง"
-                                        disabled={busy || idx === members.length - 1}
-                                        style={{ padding: '4px 7px', borderRadius: 8, minHeight: 30 }}
-                                        onClick={() => moveMemberOrder(idx, 1)}
-                                      >
-                                        <ArrowDown size={13} />
-                                      </button>
-                                    </span>
-                                  )}
                                 </div>
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                   <span className={`pill ${comp.submitted ? 'pill-emerald' : 'pill-amber'}`}>
@@ -1506,38 +1403,17 @@ export default function ApplyApp() {
                                 </div>
                               )}
 
-                              {(((isLeader || m.id === myMember?.id) && isEditable && !comp.submitted)
+                              {((isLeader || m.id === myMember?.id)
                                 || (isEditable && ((isLeader && !m.is_leader) || (!isLeader && m.id === myMember?.id)))) && (
                                 <div className="apply-member-card-actions">
-                                  {(isLeader || m.id === myMember?.id) && isEditable && !comp.submitted && (
+                                  {(isLeader || m.id === myMember?.id) && (
                                     <button
                                       type="button"
                                       className="btn-outline"
                                       style={{ flex: 1, justifyContent: 'center', fontSize: 13 }}
-                                      onClick={() => setEditingMember({
-                                        memberId: m.id,
-                                        email: m.email,
-                                        prefix: m.prefix || 'นาย',
-                                        full_name: m.full_name || '',
-                                        nickname: m.nickname || '',
-                                        student_id: m.student_id || '',
-                                        classroom: m.classroom || 'ม.4/1',
-                                        study_plan: m.study_plan || '',
-                                        birth_date: m.birth_date || '',
-                                        nationality: m.nationality || 'ไทย',
-                                        religion: m.religion || 'พุทธ',
-                                        experience: m.experience || '',
-                                        is_special_room: Boolean(m.is_special_room),
-                                        special_room_or_club: m.special_room_or_club || '',
-                                        gpax: m.gpax ?? '',
-                                        phone: m.phone || '',
-                                        position_key: m.position_key || 'academic',
-                                        doc_grade_path: m.doc_grade_path,
-                                        doc_conduct_path: m.doc_conduct_path,
-                                        doc_consent_path: m.doc_consent_path,
-                                      })}
+                                      onClick={() => setViewingMemberId(m.id)}
                                     >
-                                      <Edit3 size={14} /> แก้ไข
+                                      <Eye size={14} /> ดูข้อมูล
                                     </button>
                                   )}
                                   {isEditable && ((isLeader && !m.is_leader) || (!isLeader && m.id === myMember?.id)) && (
@@ -2634,247 +2510,155 @@ export default function ApplyApp() {
         </div>
       </footer>
 
-      {/* ── Modal: Leader Add / Edit Member ── */}
-      {editingMember && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-panel">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, color: '#2d1046' }}>
-                {editingMember.memberId ? 'แก้ไขข้อมูลสมาชิกพรรค' : `เพิ่มสมาชิกใหม่ด้วยอีเมล @${allowedDomain}`}
-              </h3>
-              <button type="button" onClick={() => setEditingMember(null)} style={{ background: 'none', border: 'none' }}>
+      {/* ── Modal: Read-Only Member Viewer (Leader / Self) ── */}
+      {viewingMember && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setViewingMemberId(null)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, color: '#2d1046' }}>ข้อมูลสมาชิกพรรค (ดูอย่างเดียว)</h3>
+                <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>
+                  สมาชิกแต่ละคนต้องกรอกข้อมูลและอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น
+                </div>
+              </div>
+              <button type="button" onClick={() => setViewingMemberId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveModalMember} className="form-grid">
-              {!editingMember.memberId && (
-                <div className="form-field full">
-                  <label>อีเมลโรงเรียน (@{allowedDomain}) *</label>
-                  <input
-                    required
-                    type="email"
-                    placeholder={`เช่น 32997@${allowedDomain}`}
-                    value={editingMember.email}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEditingMember((prev) => ({
-                        ...prev,
-                        email: val,
-                        student_id: prev.student_id || extractStudentIdFromEmail(val),
-                      }));
-                    }}
-                  />
-                </div>
-              )}
+            <div className="form-grid">
               <div className="form-field">
-                <label>คำนำหน้า (ล็อก)</label>
-                <input readOnly disabled value={editingMember.prefix} />
-              </div>
-              <div className="form-field">
-                <label>ชื่อ-นามสกุล (ล็อก)</label>
-                <input readOnly disabled value={editingMember.full_name} />
+                <label>ชื่อ-นามสกุล</label>
+                <input readOnly disabled value={`${viewingMember.prefix || ''}${viewingMember.full_name || '-'}`} />
               </div>
               <div className="form-field">
                 <label>ชื่อเล่น</label>
-                <input value={editingMember.nickname} onChange={(e) => setEditingMember({ ...editingMember, nickname: e.target.value })} />
+                <input readOnly disabled value={viewingMember.nickname || '-'} />
               </div>
               <div className="form-field">
-                <label>เลขประจำตัวนักเรียน (ล็อก)</label>
-                <input readOnly disabled value={editingMember.student_id} />
+                <label>เลขประจำตัวนักเรียน</label>
+                <input readOnly disabled value={viewingMember.student_id || '-'} />
               </div>
               <div className="form-field">
-                <label>ห้องเรียน ม.4 (ล็อก)</label>
-                <input readOnly disabled value={editingMember.classroom} />
+                <label>อีเมลโรงเรียน</label>
+                <input readOnly disabled value={viewingMember.email || '-'} />
               </div>
               <div className="form-field">
-                <label>แผนการเรียน {getStudyPlanConfig(editingMember.classroom).locked ? '(ล็อกตามห้อง)' : ''}</label>
-                {(() => {
-                  const sp = getStudyPlanConfig(editingMember.classroom);
-                  if (sp.locked) {
-                    return <input readOnly disabled value={sp.fixedPlan} />;
-                  }
-                  return (
-                    <select
-                      value={resolveStudyPlan(editingMember.classroom, editingMember.study_plan)}
-                      onChange={(e) => setEditingMember({ ...editingMember, study_plan: e.target.value })}
-                    >
-                      <option value="">-- เลือกสายการเรียน --</option>
-                      {sp.options.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  );
-                })()}
+                <label>ห้องเรียน ม.4</label>
+                <input readOnly disabled value={viewingMember.classroom || '-'} />
+              </div>
+              <div className="form-field">
+                <label>แผนการเรียน</label>
+                <input readOnly disabled value={resolveStudyPlan(viewingMember.classroom, viewingMember.study_plan) || '-'} />
               </div>
               <div className="form-field">
                 <label>เกรดเฉลี่ยสะสม (GPAX)</label>
                 <input
-                  type="text"
-                  inputMode="decimal"
-                  maxLength={4}
-                  pattern="^[0-4]\.\d{2}$"
-                  placeholder="เช่น 3.75"
-                  value={editingMember.gpax}
-                  onChange={(e) => setEditingMember({ ...editingMember, gpax: sanitizeGpaxInput(e.target.value) })}
-                  onBlur={(e) => setEditingMember({ ...editingMember, gpax: formatGpaxOnBlur(e.target.value) })}
+                  readOnly
+                  disabled
+                  value={viewingMember.gpax !== null && viewingMember.gpax !== undefined ? Number(viewingMember.gpax).toFixed(2) : '-'}
                 />
-              </div>
-              <div className="form-field">
-                <label>วัน/เดือน/ปีเกิด</label>
-                <input type="date" value={editingMember.birth_date} onChange={(e) => setEditingMember({ ...editingMember, birth_date: e.target.value })} />
-              </div>
-              <div className="form-field">
-                <label>สัญชาติ</label>
-                <input value={editingMember.nationality} onChange={(e) => setEditingMember({ ...editingMember, nationality: e.target.value })} />
-              </div>
-              <div className="form-field">
-                <label>ศาสนา</label>
-                <select
-                  value={editingMember.religion || 'พุทธ'}
-                  onChange={(e) => setEditingMember({ ...editingMember, religion: e.target.value })}
-                >
-                  {RELIGION_OPTIONS.map((rel) => (
-                    <option key={rel} value={rel}>{rel}</option>
-                  ))}
-                  {editingMember.religion && !RELIGION_OPTIONS.includes(editingMember.religion) && (
-                    <option value={editingMember.religion}>{editingMember.religion}</option>
-                  )}
-                </select>
               </div>
               <div className="form-field">
                 <label>เบอร์โทรศัพท์</label>
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="08x-xxx-xxxx"
-                  value={editingMember.phone}
-                  onChange={(e) => setEditingMember({ ...editingMember, phone: formatThaiPhoneInput(e.target.value) })}
-                />
-              </div>
-              <div className="form-field">
-                <label>ตำแหน่งในพรรค *</label>
-                <select value={editingMember.position_key} onChange={(e) => setEditingMember({ ...editingMember, position_key: e.target.value })}>
-                  {POSITIONS.map((p) => (
-                    <option key={p.key} value={p.key}>{p.label}</option>
-                  ))}
-                </select>
+                <input readOnly disabled value={viewingMember.phone || '-'} />
               </div>
               <div className="form-field full">
-                <label>
-                  ประสบการณ์หรือผลงาน (ถ้ามี){' '}
-                  <span style={{ fontWeight: 400, fontSize: 12, color: 'var(--muted)' }}>
-                    (จำกัดไม่เกิน 2 บรรทัด • {(editingMember.experience || '').length}/{EXPERIENCE_MAX_CHARS} ตัวอักษร)
-                  </span>
-                </label>
-                <textarea
-                  rows={2}
-                  maxLength={EXPERIENCE_MAX_CHARS}
-                  value={editingMember.experience}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (editingMember.experience || '').includes('\n')) {
-                      e.preventDefault();
-                    }
-                  }}
-                  onChange={(e) => setEditingMember({ ...editingMember, experience: sanitizeExperienceTwoLines(e.target.value) })}
-                />
+                <label>ตำแหน่งในพรรค</label>
+                <input readOnly disabled value={viewingMember.position_label || POSITION_MAP[viewingMember.position_key]?.label || '-'} />
+              </div>
+              <div className="form-field full">
+                <label>ประสบการณ์หรือผลงาน</label>
+                <textarea readOnly disabled rows={2} value={viewingMember.experience || '-'} />
               </div>
 
-              {editingMember.memberId && (
-                <div className="form-field full" style={{ marginTop: 6 }}>
-                  <label>เอกสารประกอบการสมัคร (หัวหน้าพรรคดูและอัปโหลดแทนได้)</label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {REQUIRED_DOCS.map((doc) => {
-                      const liveMember = members.find((m) => m.id === editingMember.memberId) || null;
-                      const onlineConsent = hasOnlineGuardianConsent(liveMember);
-                      const path = liveMember?.[doc.pathField] || '';
-                      const isConsentOnline = doc.key === 'consent' && !path && onlineConsent;
-                      const isUploaded = Boolean(path) || isConsentOnline;
-                      const ext = path ? path.split('.').pop()?.toUpperCase() : '';
-                      const isUploading = uploadingKey === `${editingMember.memberId}:${doc.key}`;
-                      return (
-                        <div
-                          key={doc.key}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 10,
-                            flexWrap: 'wrap',
-                            padding: '10px 12px',
-                            borderRadius: 12,
-                            border: `1px solid ${isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
-                            background: isUploaded ? '#f0fdf4' : '#f8fafc',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{doc.shortLabel}</strong>
-                            {path ? (
-                              <span style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 4,
-                                fontSize: 12, fontWeight: 700, color: '#047857',
-                                background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
-                              }}>
-                                <CheckCircle2 size={12} /> อัปโหลดแล้ว{ext ? ` (${ext})` : ''}
-                              </span>
-                            ) : isConsentOnline ? (
-                              <span style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 4,
-                                fontSize: 12, fontWeight: 700, color: '#047857',
-                                background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
-                              }}>
-                                <CheckCircle2 size={12} /> เซ็นออนไลน์แล้ว
-                              </span>
-                            ) : (
-                              <span style={{
-                                display: 'inline-flex', alignItems: 'center', gap: 4,
-                                fontSize: 12, fontWeight: 600, color: '#64748b',
-                                background: '#e2e8f0', padding: '2px 8px', borderRadius: 999,
-                              }}>
-                                ยังไม่อัปโหลด
-                              </span>
-                            )}
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            {path && (
-                              <button
-                                type="button"
-                                className="btn-outline"
-                                style={{ fontSize: 12, padding: '5px 10px' }}
-                                onClick={() => handleViewDoc(editingMember.memberId, path)}
-                              >
-                                <Eye size={13} /> ดูไฟล์
-                              </button>
-                            )}
-                            <label className="btn-outline" style={{ cursor: 'pointer', fontSize: 12, padding: '5px 10px', margin: 0 }}>
-                              <Upload size={13} /> {isUploading ? 'กำลังตรวจและอัปโหลด...' : path ? 'เปลี่ยนไฟล์' : 'อัปโหลด'}
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,application/pdf"
-                                style={{ display: 'none' }}
-                                onChange={(e) => {
-                                  handleDocUpload(editingMember.memberId, doc.key, e.target.files?.[0]);
-                                  e.target.value = '';
-                                }}
-                              />
-                            </label>
-                          </div>
+              <div className="form-field full" style={{ marginTop: 6 }}>
+                <label>สถานะเอกสารประกอบการสมัคร (3 รายการ)</label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {REQUIRED_DOCS.map((doc) => {
+                    const onlineConsent = hasOnlineGuardianConsent(viewingMember);
+                    const path = viewingMember[doc.field] || '';
+                    const isConsentOnline = doc.key === 'consent' && !path && onlineConsent;
+                    const isUploaded = Boolean(path) || isConsentOnline;
+                    const ext = path ? path.split('.').pop()?.toUpperCase() : '';
+                    return (
+                      <div
+                        key={doc.key}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          border: `1px solid ${isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
+                          background: isUploaded ? '#f0fdf4' : '#f8fafc',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{doc.shortLabel}</strong>
+                          {path ? (
+                            <span style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 4,
+                              fontSize: 12, fontWeight: 700, color: '#047857',
+                              background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
+                            }}>
+                              <CheckCircle2 size={12} /> อัปโหลดแล้ว{ext ? ` (${ext})` : ''}
+                            </span>
+                          ) : isConsentOnline ? (
+                            <span style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 4,
+                              fontSize: 12, fontWeight: 700, color: '#047857',
+                              background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
+                            }}>
+                              <CheckCircle2 size={12} /> เซ็นออนไลน์แล้ว
+                            </span>
+                          ) : (
+                            <span style={{
+                              display: 'inline-flex', alignItems: 'center', gap: 4,
+                              fontSize: 12, fontWeight: 600, color: '#64748b',
+                              background: '#e2e8f0', padding: '2px 8px', borderRadius: 999,
+                            }}>
+                              ยังไม่อัปโหลด
+                            </span>
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
+
+                        {path && (
+                          <button
+                            type="button"
+                            className="btn-outline"
+                            style={{ fontSize: 12, padding: '5px 10px' }}
+                            onClick={() => handleViewDoc(viewingMember.id, path)}
+                          >
+                            <Eye size={13} /> ดูไฟล์
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
 
               <div className="form-field full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-                <button type="button" className="btn-outline" onClick={() => setEditingMember(null)}>ยกเลิก</button>
-                <button type="submit" className="btn-purple" disabled={busy}>
-                  {editingMember.memberId ? 'บันทึกการแก้ไข' : 'เพิ่มสมาชิก'}
+                {viewingMember.id === myMember?.id && canEditMyForm && (
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => {
+                      setViewingMemberId(null);
+                      setWorkspaceTab('me');
+                    }}
+                  >
+                    ไปแก้ไขใบสมัครของฉัน
+                  </button>
+                )}
+                <button type="button" className="btn-purple" onClick={() => setViewingMemberId(null)}>
+                  ปิด
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
