@@ -4,7 +4,7 @@ export function canManageDepartment(user, departmentId) {
 }
 
 export function canManageCalendar(user) {
-  return canManageDepartment(user, 2);
+  return canManageDepartment(user, 2) || canManageDepartment(user, 7);
 }
 
 export function academicYear(date = new Date()) {
