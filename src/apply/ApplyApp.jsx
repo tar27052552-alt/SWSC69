@@ -146,6 +146,8 @@ export default function ApplyApp() {
   const [myState, setMyState] = useState(null);
   const [myStateError, setMyStateError] = useState('');
   const [showCreateParty, setShowCreateParty] = useState(false);
+  const [pdpaChecked, setPdpaChecked] = useState(false);
+  const [pdpaAcceptedFor, setPdpaAcceptedFor] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -211,6 +213,26 @@ export default function ApplyApp() {
 
   const userEmail = String(session?.user?.email || '').trim().toLowerCase();
   const isSchoolUser = Boolean(session && isValidSchoolEmail(userEmail, allowedDomain));
+  const hasAcceptedPdpa = useMemo(() => {
+    if (!userEmail) return false;
+    if (pdpaAcceptedFor === userEmail) return true;
+    try {
+      return Boolean(localStorage.getItem(`swsc_pdpa_accepted_2570_${userEmail}`));
+    } catch {
+      return false;
+    }
+  }, [userEmail, pdpaAcceptedFor]);
+
+  const handleAcceptPdpa = () => {
+    if (!userEmail || !pdpaChecked) return;
+    try {
+      localStorage.setItem(`swsc_pdpa_accepted_2570_${userEmail}`, new Date().toISOString());
+    } catch {
+      // ignore storage errors
+    }
+    setPdpaAcceptedFor(userEmail);
+    setPdpaChecked(false);
+  };
 
   const showNotice = (type, text) => setNotice({ type, text });
 
@@ -2309,6 +2331,51 @@ export default function ApplyApp() {
               </div>
             </div>
 
+            {/* 0. คำแนะนำและขั้นตอนการสมัคร */}
+            <section className="apply-card">
+              <h2 className="apply-card-title"><FileText size={18} /> คำแนะนำและขั้นตอนการสมัครออนไลน์</h2>
+              <p className="apply-card-sub">
+                อ่านขั้นตอนด้านล่างก่อนเริ่มสมัคร เพื่อให้การกรอกข้อมูลและแนบเอกสารของพรรครวดเร็วและครบถ้วน
+              </p>
+              <div className="apply-guide-grid">
+                {[
+                  {
+                    step: '01',
+                    title: 'เข้าสู่ระบบด้วยอีเมลโรงเรียน',
+                    desc: `เปิดเว็บผ่าน Chrome หรือ Safari แล้วล็อกอินด้วยบัญชี @${allowedDomain} ของนักเรียนชั้น ม.4 เท่านั้น (หลีกเลี่ยงการเปิดในเบราว์เซอร์ย่อยของแอป LINE)`,
+                  },
+                  {
+                    step: '02',
+                    title: 'สร้างพรรค หรือเข้าร่วมด้วยรหัสเชิญ',
+                    desc: `หัวหน้าพรรค 1 คนกดสร้างพรรคเพื่อรับรหัสเชิญ (SW70-XXXX) ส่วนสมาชิกอีก ${targetCount - 1} คนกรอกรหัสเชิญหรือกดลิงก์เชิญเพื่อเข้าร่วมพรรค`,
+                  },
+                  {
+                    step: '03',
+                    title: 'กรอกข้อมูลและเซ็นชื่อออนไลน์',
+                    desc: 'ระบบดึงชื่อ-สกุล เลขประจำตัว และห้องเรียน ม.4 อัตโนมัติ ให้กรอกข้อมูลเพิ่มเติมให้ครบ พร้อมเซ็นชื่อผู้สมัครและให้ผู้ปกครองลงนามยินยอมในระบบ',
+                  },
+                  {
+                    step: '04',
+                    title: 'แนบเอกสาร ปพ.6 และใบรับรองฯ',
+                    desc: 'อัปโหลดไฟล์ใบแสดงผลการเรียน (ปพ.6) และหลักฐานรับรองความประพฤติ รองรับทั้งรูปภาพ (JPG/PNG) และไฟล์ PDF ขนาดไม่เกิน 10 MB',
+                  },
+                  {
+                    step: '05',
+                    title: 'ตรวจพรีวิวและกดยืนยันส่งใบสมัคร',
+                    desc: `ตรวจสอบเอกสาร 4 หน้าให้ถูกต้องแล้วกด "ยืนยันและส่งใบสมัครของฉัน" เมื่อสมาชิกครบ ${targetCount} คน หัวหน้าพรรคกดส่งพรรคให้คณะกรรมการสภานักเรียนตรวจสอบ`,
+                  },
+                ].map((g) => (
+                  <div key={g.step} className="apply-guide-step">
+                    <div className="apply-guide-num">{g.step}</div>
+                    <div>
+                      <strong>{g.title}</strong>
+                      <p>{g.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
             {/* 1. เงื่อนไขการสมัคร & 2. เอกสารที่ต้องอัปโหลด (ข้อความอธิบายเท่านั้น ไม่มีปุ่มเอกสาร) */}
             <div className="apply-grid-2">
               <section className="apply-card">
@@ -2668,6 +2735,71 @@ export default function ApplyApp() {
             showNotice('success', 'เข้าสู่ระบบด้วยอีเมลโรงเรียนเรียบร้อยแล้ว');
           }}
         />
+      )}
+
+      {/* ── Post-Login Application Guide & PDPA Data Consent Modal ── */}
+      {isSchoolUser && myState?.eligible !== false && Boolean(myState) && viewMode === 'workspace' && !hasAcceptedPdpa && createPortal(
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="คำแนะนำการสมัครและยินยอมการเก็บข้อมูลส่วนบุคคล">
+          <div className="pdpa-modal">
+            <div className="pdpa-modal-head">
+              <div className="pdpa-modal-icon">
+                <ShieldCheck size={24} />
+              </div>
+              <div>
+                <h3>คำแนะนำการสมัครและการคุ้มครองข้อมูลส่วนบุคคล (PDPA)</h3>
+                <p>กรุณาอ่านข้อควรทราบและกดยินยอมก่อนเข้าสู่ระบบรับสมัครคณะกรรมการสภานักเรียน ปีการศึกษา {ACADEMIC_YEAR}</p>
+              </div>
+            </div>
+
+            <div className="pdpa-modal-body">
+              <div className="pdpa-section">
+                <div className="pdpa-section-title">ข้อควรทราบก่อนเริ่มกรอกใบสมัคร</div>
+                <ul className="pdpa-list">
+                  <li>ข้อมูลชื่อ-นามสกุล เลขประจำตัว และห้องเรียน ม.4 ดึงจากฐานข้อมูลโรงเรียนโดยอัตโนมัติ (ไม่สามารถแก้ไขได้)</li>
+                  <li>สมาชิกทั่วไปให้กรอก <strong>รหัสเชิญ</strong> หรือกดผ่าน <strong>ลิงก์เชิญจากหัวหน้าพรรค</strong> (เฉพาะหัวหน้าพรรค 1 คนเท่านั้นที่กดสร้างพรรคใหม่)</li>
+                  <li>ระบบบันทึกข้อมูลอัตโนมัติระหว่างกรอก แต่ต้องกดปุ่ม <strong>&ldquo;ยืนยันและส่งใบสมัครของฉัน&rdquo;</strong> ในขั้นที่ 4 เพื่อล็อกและส่งใบสมัครให้สมบูรณ์</li>
+                  <li>เตรียมไฟล์ <strong>ใบแสดงผลการเรียน (ปพ.6)</strong> และ <strong>หลักฐานรับรองความประพฤติ</strong> เป็นไฟล์ภาพหรือ PDF ให้ชัดเจนก่อนอัปโหลด</li>
+                </ul>
+              </div>
+
+              <div className="pdpa-section pdpa-privacy-box">
+                <div className="pdpa-section-title">การเก็บรวบรวมและใช้ข้อมูลส่วนบุคคล (PDPA)</div>
+                <p>
+                  คณะกรรมการสภานักเรียนโรงเรียนสรรพวิทยาคมจะเก็บรวบรวมข้อมูลส่วนบุคคลของคุณ ได้แก่ ชื่อ-นามสกุล เลขประจำตัวนักเรียน วันเดือนปีเกิด หมายเลขโทรศัพท์ ผลการเรียน (GPAX) ลายมือชื่อผู้สมัครและผู้ปกครอง รวมถึงเอกสารประกอบการสมัคร (ปพ.6 และใบรับรองความประพฤติ) เพื่อวัตถุประสงค์ในการตรวจสอบคุณสมบัติและดำเนินการเลือกตั้งคณะกรรมการสภานักเรียน ประจำปีการศึกษา {ACADEMIC_YEAR} เท่านั้น
+                </p>
+                <p style={{ marginBottom: 0 }}>
+                  เอกสารและข้อมูลทั้งหมดจะถูกจัดเก็บในระบบส่วนตัวอย่างปลอดภัย จำกัดสิทธิ์การเข้าถึงเฉพาะคณะกรรมการสภานักเรียนและครูที่ปรึกษาที่ได้รับมอบหมาย และจะไม่นำไปเผยแพร่หรือใช้เพื่อวัตถุประสงค์อื่นโดยไม่ได้รับอนุญาต
+                </p>
+              </div>
+
+              <label className="pdpa-consent-check">
+                <input
+                  type="checkbox"
+                  checked={pdpaChecked}
+                  onChange={(e) => setPdpaChecked(e.target.checked)}
+                />
+                <span>
+                  ข้าพเจ้าได้อ่านคำแนะนำการสมัครและยินยอมให้คณะกรรมการสภานักเรียนโรงเรียนสรรพวิทยาคม เก็บรวบรวม ใช้ และตรวจสอบข้อมูลส่วนบุคคลและเอกสารประกอบการสมัคร เพื่อดำเนินการรับสมัครคณะกรรมการสภานักเรียน ปีการศึกษา {ACADEMIC_YEAR}
+                </span>
+              </label>
+            </div>
+
+            <div className="pdpa-modal-foot">
+              <button type="button" className="btn-outline" onClick={handleSignOut}>
+                <LogOut size={15} /> ออกจากระบบ
+              </button>
+              <button
+                type="button"
+                className="btn-purple"
+                disabled={!pdpaChecked}
+                onClick={handleAcceptPdpa}
+              >
+                <Check size={16} /> รับทราบและดำเนินการต่อ
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
 
       {/* ── Global Branded Action Loading Overlay ── */}
