@@ -296,6 +296,7 @@ export default function ApplyApp() {
           guardian_phone: formatThaiPhoneInput(data.myMember.guardian_phone || ''),
           guardian_comment: data.myMember.guardian_comment || '',
           guardian_signature_data: data.myMember.guardian_signature_data || '',
+          guardian_consent_accepted: Boolean(data.myMember.guardian_signature_data),
         };
         const draftKey = `swsc_apply_draft_${data.myMember.id}`;
         let mergedForm = baseForm;
@@ -465,7 +466,11 @@ export default function ApplyApp() {
   }, [selfForm, minGpax]);
 
   const step1Done = step1Missing.length === 0;
-  const step2Done = Boolean(selfForm?.student_signature_data && hasOnlineGuardianConsent(liveMergedMember));
+  const step2Done = Boolean(
+    selfForm?.student_signature_data
+    && selfForm?.guardian_consent_accepted
+    && hasOnlineGuardianConsent(liveMergedMember),
+  );
   const step3Done = Boolean(myMember?.doc_grade_path && myMember?.doc_conduct_path);
   const step4Done = Boolean(isMyMemberLocked);
 
@@ -1952,11 +1957,41 @@ export default function ApplyApp() {
                                 />
                               </div>
                               <div className="form-field full">
+                                <label
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'flex-start',
+                                    gap: 10,
+                                    padding: '12px 14px',
+                                    borderRadius: 12,
+                                    border: `1.5px solid ${selfForm.guardian_consent_accepted ? '#86efac' : '#d8b4fe'}`,
+                                    background: selfForm.guardian_consent_accepted ? '#f0fdf4' : '#faf5ff',
+                                    cursor: canEditMyForm ? 'pointer' : 'not-allowed',
+                                    marginBottom: 4,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    disabled={!canEditMyForm}
+                                    checked={Boolean(selfForm.guardian_consent_accepted)}
+                                    onChange={(e) => setSelfForm({ ...selfForm, guardian_consent_accepted: e.target.checked })}
+                                    style={{ width: 18, height: 18, marginTop: 2, accentColor: '#6b21a8', flexShrink: 0 }}
+                                  />
+                                  <span style={{ fontSize: 13.5, lineHeight: 1.55, color: '#1e1b4b', fontWeight: 600 }}>
+                                    ข้าพเจ้าในฐานะผู้ปกครองของนักเรียนผู้สมัคร ยินยอมและอนุญาตให้นักเรียนลงสมัครรับเลือกตั้งเป็นคณะกรรมการสภานักเรียน โรงเรียนสรรพวิทยาคม ประจำปีการศึกษา 2570 และรับทราบภาระหน้าที่ในการปฏิบัติงานของสภานักเรียน *
+                                  </span>
+                                </label>
+                              </div>
+                              <div className="form-field full">
                                 <SignaturePad
                                   label="ลายเซ็นผู้ปกครอง (เซ็นยืนยันอนุญาต) *"
-                                  hint="ข้าพเจ้ารับทราบและอนุญาตให้นักเรียนลงสมัครรับเลือกตั้งคณะกรรมการสภานักเรียน ปีการศึกษา 2570"
+                                  hint={
+                                    selfForm.guardian_consent_accepted
+                                      ? 'ข้าพเจ้ารับทราบและอนุญาตให้นักเรียนลงสมัครรับเลือกตั้งคณะกรรมการสภานักเรียน ปีการศึกษา 2570'
+                                      : 'กรุณาติ๊กช่องยินยอมของผู้ปกครองด้านบนก่อนกดลงลายเซ็น'
+                                  }
                                   value={selfForm.guardian_signature_data}
-                                  disabled={!canEditMyForm}
+                                  disabled={!canEditMyForm || !selfForm.guardian_consent_accepted}
                                   height={180}
                                   onChange={(dataUrl) => setSelfForm({ ...selfForm, guardian_signature_data: dataUrl })}
                                 />

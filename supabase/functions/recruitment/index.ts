@@ -156,7 +156,7 @@ async function verifyDocumentWithGemini(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 18000);
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
