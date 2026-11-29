@@ -586,11 +586,26 @@ export default function ApplyApp() {
 
   const handleDocUpload = async (memberId, docType, file) => {
     if (!file) return;
+    const target = members.find((m) => m.id === memberId) || myMember;
+    const rawGpax =
+      editingMember?.memberId === memberId && editingMember.gpax !== '' && editingMember.gpax !== null && editingMember.gpax !== undefined
+        ? Number(editingMember.gpax)
+        : memberId === myMember?.id && selfForm.gpax !== '' && selfForm.gpax !== null && selfForm.gpax !== undefined
+          ? Number(selfForm.gpax)
+          : target?.gpax !== null && target?.gpax !== undefined && target?.gpax !== ''
+            ? Number(target.gpax)
+            : null;
+    const expectedGpax = rawGpax !== null && Number.isFinite(rawGpax) ? rawGpax : null;
+
+    if (docType === 'grade' && expectedGpax === null) {
+      showNotice('error', 'กรุณากรอกและบันทึกเกรดเฉลี่ยสะสม (GPAX) ในขั้นที่ 1 ให้เรียบร้อยก่อนอัปโหลดใบแสดงผลการเรียน (ปพ.6)');
+      return;
+    }
+
     setUploadingKey(`${memberId}:${docType}`);
     setNotice(null);
     try {
-      const path = await uploadRecruitmentDoc({ memberId, docType, file });
-      const target = members.find((m) => m.id === memberId) || myMember;
+      const { path, verification } = await uploadRecruitmentDoc({ memberId, docType, file, expectedGpax });
       const fieldName =
         docType === 'grade' ? 'doc_grade_path'
         : docType === 'conduct' ? 'doc_conduct_path'
@@ -611,13 +626,17 @@ export default function ApplyApp() {
         experience: target.experience || '',
         is_special_room: Boolean(target.is_special_room),
         special_room_or_club: target.special_room_or_club || '',
-        gpax: target.gpax,
+        gpax: expectedGpax ?? target.gpax,
         phone: target.phone || '',
         position_key: target.position_key || 'academic',
         [fieldName]: path,
       });
       await loadMyState();
-      showNotice('success', docType === 'photo' ? 'อัปโหลดรูปถ่าย 1.5 นิ้วเรียบร้อยแล้ว' : 'อัปโหลดเอกสารเรียบร้อยแล้ว');
+      if (verification?.message) {
+        showNotice(verification.status === 'warning' ? 'warning' : 'success', verification.message);
+      } else {
+        showNotice('success', docType === 'photo' ? 'อัปโหลดรูปถ่าย 1.5 นิ้วเรียบร้อยแล้ว' : 'อัปโหลดเอกสารเรียบร้อยแล้ว');
+      }
     } catch (err) {
       showNotice('error', err.message);
     } finally {
@@ -2762,94 +2781,92 @@ export default function ApplyApp() {
                 />
               </div>
 
-              {editingMember.memberId && (() => {
-                const liveMember = members.find((m) => m.id === editingMember.memberId) || null;
-                const onlineConsent = hasOnlineGuardianConsent(liveMember);
-                return (
-                  <div className="form-field full" style={{ marginTop: 6 }}>
-                    <label>เอกสารประกอบการสมัคร (หัวหน้าพรรคดูและอัปโหลดแทนได้)</label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {REQUIRED_DOCS.map((doc) => {
-                        const path = liveMember?.[doc.pathField] || '';
-                        const isConsentOnline = doc.key === 'consent' && !path && onlineConsent;
-                        const isUploaded = Boolean(path) || isConsentOnline;
-                        const ext = path ? path.split('.').pop()?.toUpperCase() : '';
-                        const isUploading = uploadingKey === `${editingMember.memberId}:${doc.key}`;
-                        return (
-                          <div
-                            key={doc.key}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              flexWrap: 'wrap',
-                              padding: '10px 12px',
-                              borderRadius: 12,
-                              border: `1px solid ${isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
-                              background: isUploaded ? '#f0fdf4' : '#f8fafc',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{doc.shortLabel}</strong>
-                              {path ? (
-                                <span style={{
-                                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                                  fontSize: 12, fontWeight: 700, color: '#047857',
-                                  background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
-                                }}>
-                                  <CheckCircle2 size={12} /> อัปโหลดแล้ว{ext ? ` (${ext})` : ''}
-                                </span>
-                              ) : isConsentOnline ? (
-                                <span style={{
-                                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                                  fontSize: 12, fontWeight: 700, color: '#047857',
-                                  background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
-                                }}>
-                                  <CheckCircle2 size={12} /> เซ็นออนไลน์แล้ว
-                                </span>
-                              ) : (
-                                <span style={{
-                                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                                  fontSize: 12, fontWeight: 600, color: '#64748b',
-                                  background: '#e2e8f0', padding: '2px 8px', borderRadius: 999,
-                                }}>
-                                  ยังไม่อัปโหลด
-                                </span>
-                              )}
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              {path && (
-                                <button
-                                  type="button"
-                                  className="btn-outline"
-                                  style={{ fontSize: 12, padding: '5px 10px' }}
-                                  onClick={() => handleViewDoc(editingMember.memberId, path)}
-                                >
-                                  <Eye size={13} /> ดูไฟล์
-                                </button>
-                              )}
-                              <label className="btn-outline" style={{ cursor: 'pointer', fontSize: 12, padding: '5px 10px', margin: 0 }}>
-                                <Upload size={13} /> {isUploading ? 'กำลังอัปโหลด...' : path ? 'เปลี่ยนไฟล์' : 'อัปโหลด'}
-                                <input
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                                  style={{ display: 'none' }}
-                                  onChange={(e) => {
-                                    handleDocUpload(editingMember.memberId, doc.key, e.target.files?.[0]);
-                                    e.target.value = '';
-                                  }}
-                                />
-                              </label>
-                            </div>
+              {editingMember.memberId && (
+                <div className="form-field full" style={{ marginTop: 6 }}>
+                  <label>เอกสารประกอบการสมัคร (หัวหน้าพรรคดูและอัปโหลดแทนได้)</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {REQUIRED_DOCS.map((doc) => {
+                      const liveMember = members.find((m) => m.id === editingMember.memberId) || null;
+                      const onlineConsent = hasOnlineGuardianConsent(liveMember);
+                      const path = liveMember?.[doc.pathField] || '';
+                      const isConsentOnline = doc.key === 'consent' && !path && onlineConsent;
+                      const isUploaded = Boolean(path) || isConsentOnline;
+                      const ext = path ? path.split('.').pop()?.toUpperCase() : '';
+                      const isUploading = uploadingKey === `${editingMember.memberId}:${doc.key}`;
+                      return (
+                        <div
+                          key={doc.key}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            flexWrap: 'wrap',
+                            padding: '10px 12px',
+                            borderRadius: 12,
+                            border: `1px solid ${isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
+                            background: isUploaded ? '#f0fdf4' : '#f8fafc',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 13.5, color: '#0f172a' }}>{doc.shortLabel}</strong>
+                            {path ? (
+                              <span style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 4,
+                                fontSize: 12, fontWeight: 700, color: '#047857',
+                                background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
+                              }}>
+                                <CheckCircle2 size={12} /> อัปโหลดแล้ว{ext ? ` (${ext})` : ''}
+                              </span>
+                            ) : isConsentOnline ? (
+                              <span style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 4,
+                                fontSize: 12, fontWeight: 700, color: '#047857',
+                                background: '#dcfce7', padding: '2px 8px', borderRadius: 999,
+                              }}>
+                                <CheckCircle2 size={12} /> เซ็นออนไลน์แล้ว
+                              </span>
+                            ) : (
+                              <span style={{
+                                display: 'inline-flex', alignItems: 'center', gap: 4,
+                                fontSize: 12, fontWeight: 600, color: '#64748b',
+                                background: '#e2e8f0', padding: '2px 8px', borderRadius: 999,
+                              }}>
+                                ยังไม่อัปโหลด
+                              </span>
+                            )}
                           </div>
-                        );
-                      })}
-                    </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {path && (
+                              <button
+                                type="button"
+                                className="btn-outline"
+                                style={{ fontSize: 12, padding: '5px 10px' }}
+                                onClick={() => handleViewDoc(editingMember.memberId, path)}
+                              >
+                                <Eye size={13} /> ดูไฟล์
+                              </button>
+                            )}
+                            <label className="btn-outline" style={{ cursor: 'pointer', fontSize: 12, padding: '5px 10px', margin: 0 }}>
+                              <Upload size={13} /> {isUploading ? 'กำลังตรวจและอัปโหลด...' : path ? 'เปลี่ยนไฟล์' : 'อัปโหลด'}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                style={{ display: 'none' }}
+                                onChange={(e) => {
+                                  handleDocUpload(editingMember.memberId, doc.key, e.target.files?.[0]);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })()}
+                </div>
+              )}
 
               <div className="form-field full" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
                 <button type="button" className="btn-outline" onClick={() => setEditingMember(null)}>ยกเลิก</button>
@@ -2966,7 +2983,7 @@ export default function ApplyApp() {
             : printBusy === 'single'
               ? 'กำลังเตรียมเอกสารใบสมัครและไฟล์แนบ...'
               : uploadingKey
-                ? 'กำลังอัปโหลดเอกสารเข้าระบบ...'
+                ? 'กำลังอัปโหลดและตรวจสอบเอกสารด้วย AI...'
                 : 'กำลังบันทึกและส่งข้อมูล...'
         }
         subtitle={

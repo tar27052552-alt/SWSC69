@@ -55,7 +55,7 @@ export async function callRecruitment(payload, { requireAuth = true, client = nu
   return data;
 }
 
-export async function uploadRecruitmentDoc({ memberId, docType, file }) {
+export async function uploadRecruitmentDoc({ memberId, docType, file, expectedGpax = null }) {
   const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
   if (!allowed.includes(file.type)) {
     throw new Error('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
@@ -78,5 +78,18 @@ export async function uploadRecruitmentDoc({ memberId, docType, file }) {
   if (error) {
     throw new Error(error.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
   }
-  return path;
+
+  let verification = null;
+  if (docType === 'grade' || docType === 'conduct') {
+    const res = await callRecruitment({
+      action: 'verify_doc',
+      memberId,
+      docType,
+      path,
+      expectedGpax,
+    });
+    verification = res?.verification || null;
+  }
+
+  return { path, verification };
 }

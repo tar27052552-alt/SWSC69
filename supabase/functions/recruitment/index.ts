@@ -72,6 +72,249 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function normalizeThaiName(raw: string): string {
+  return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/^(เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|นาย|นางสาว|น\.ส\.|นาง)\s*/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function doesNameMatch(expectedFullName: string, foundName: string, expectedStudentId: string, foundStudentId: string): boolean {
+  const cleanExpId = String(expectedStudentId || '').trim();
+  const cleanFoundId = String(foundStudentId || '').replace(/\D/g, '').trim();
+  if (cleanExpId && cleanFoundId && cleanExpId === cleanFoundId) return true;
+
+  const exp = normalizeThaiName(expectedFullName);
+  const fnd = normalizeThaiName(foundName);
+  if (!exp || !fnd) return false;
+  if (exp === fnd || fnd.includes(exp) || exp.includes(fnd)) return true;
+
+  const expTokens = exp.split(' ').filter((t) => t.length >= 2);
+  if (expTokens.length >= 2) {
+    return expTokens.every((t) => fnd.includes(t));
+  }
+  return false;
+}
+
+interface DocVerifyResult {
+  passed: boolean;
+  status: 'verified' | 'warning' | 'rejected' | 'skipped';
+  message: string;
+  extracted?: {
+    detected_doc_type?: string;
+    student_name_found?: string;
+    student_id_found?: string;
+    gpax_found?: number | null;
+    conduct_result_found?: string;
+  };
+}
+
+async function verifyDocumentWithGemini(params: {
+  fileBytes: Uint8Array;
+  mimeType: string;
+  docType: 'grade' | 'conduct';
+  expectedName: string;
+  expectedStudentId: string;
+  expectedGpax: number | null;
+  minGpax: number;
+}): Promise<DocVerifyResult> {
+  const apiKey = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
+    return { passed: true, status: 'skipped', message: '' };
+  }
+
+  const { fileBytes, mimeType, docType, expectedName, expectedStudentId, expectedGpax, minGpax } = params;
+  const isPdf = mimeType === 'application/pdf';
+  const promptText = docType === 'grade'
+    ? `คุณคือระบบตรวจสอบเอกสารรับสมัครสภานักเรียน โรงเรียนสรรพวิทยาคม
+ตรวจสอบไฟล์นี้ว่าเป็น "ใบแสดงผลการเรียน" จริงหรือไม่ (เช่น แบบรายงานประจำตัวนักเรียน / ปพ.6 / ปพ.1 / แคปหน้าจอระบบดูเกรดโรงเรียน SGS ที่แสดงตารางเกรดและ GPA/GPAX)
+ห้ามผ่านหากเป็นรูปเซลฟี่ รูปทั่วไป รูปมีม ภาพว่าง หรือเอกสารอื่นที่ไม่ใช่ใบแสดงผลการเรียน
+กรุณาดึงข้อมูลต่อไปนี้จากเอกสารอย่างแม่นยำ:
+- readable: true ถ้าอ่านข้อความ/ตัวเลขหลักในเอกสารได้, false ถ้าภาพเบลอ มืด หรือแตกจนอ่านไม่ได้จริงๆ
+- is_valid_doc_type: true ถ้าเป็นใบแสดงผลการเรียน (ปพ.6/ปพ.1/แบบรายงานประจำตัวนักเรียน/ระบบดูเกรด)
+- detected_doc_type: ระบุสั้นๆ เป็นภาษาไทยว่าเอกสารนี้คืออะไร
+- student_name_found: ชื่อ-นามสกุลนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
+- student_id_found: เลขประจำตัวนักเรียนที่ปรากฏในเอกสาร เช่น 33000 (ถ้าไม่พบให้เว้นว่าง "")
+- gpax_found: ตัวเลขเกรดเฉลี่ย (GPA หรือ GPAX) เช่น 3.97 (ถ้าอ่านไม่ได้ให้เป็น null)
+- conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ถ้ามี (ถ้าไม่มีให้เว้นว่าง "")
+- reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`
+    : `คุณคือระบบตรวจสอบเอกสารรับสมัครสภานักเรียน โรงเรียนสรรพวิทยาคม
+ตรวจสอบไฟล์นี้ว่าเป็น "หลักฐานคุณลักษณะอันพึงประสงค์ / ใบรับรองความประพฤติ" จริงหรือไม่ (ยอมรับทั้งใบรับรองจากฝ่ายปกครอง/ครูที่ปรึกษา, แบบรายงานประจำตัวนักเรียน/ปพ.6 ที่มีช่องผลการประเมินคุณลักษณะอันพึงประสงค์, หรือหน้าจอระบบโรงเรียนที่แสดงผลคุณลักษณะอันพึงประสงค์)
+ห้ามผ่านหากเป็นรูปเซลฟี่ รูปทั่วไป รูปมีม ภาพว่าง หรือเอกสารที่ไม่เกี่ยวข้อง
+กรุณาดึงข้อมูลต่อไปนี้จากเอกสารอย่างแม่นยำ:
+- readable: true ถ้าอ่านข้อความในเอกสารได้, false ถ้าภาพเบลอ มืด หรือแตกจนอ่านไม่ได้จริงๆ
+- is_valid_doc_type: true ถ้าเป็นใบรับรองความประพฤติหรือเอกสารแสดงผลคุณลักษณะอันพึงประสงค์
+- detected_doc_type: ระบุสั้นๆ เป็นภาษาไทยว่าเอกสารนี้คืออะไร
+- student_name_found: ชื่อ-นามสกุลนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
+- student_id_found: เลขประจำตัวนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
+- gpax_found: null
+- conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ เช่น "3 = ดีเยี่ยม" หรือ "ผ่าน" (ถ้าไม่พบให้เว้นว่าง "")
+- reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 18000);
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        input: [
+          { type: 'text', text: promptText },
+          {
+            type: isPdf ? 'document' : 'image',
+            data: bytesToBase64(fileBytes),
+            mime_type: mimeType,
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              readable: { type: 'boolean' },
+              is_valid_doc_type: { type: 'boolean' },
+              detected_doc_type: { type: 'string' },
+              student_name_found: { type: 'string' },
+              student_id_found: { type: 'string' },
+              gpax_found: { type: ['number', 'null'] },
+              conduct_result_found: { type: 'string' },
+              reason_th: { type: 'string' },
+            },
+            required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'reason_th'],
+          },
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      console.warn('Gemini verify HTTP error:', res.status);
+      return {
+        passed: true,
+        status: 'warning',
+        message: 'อัปโหลดเอกสารแล้ว (ระบบตรวจเอกสารอัตโนมัติไม่ว่างชั่วคราว — รอคณะกรรมการตรวจด้วยตนเอง)',
+      };
+    }
+
+    const payload = await res.json();
+    const outputs = Array.isArray(payload?.outputs) ? payload.outputs : [];
+    const textOut = outputs
+      .filter((o: { type?: string; text?: string }) => o?.type === 'text' && typeof o.text === 'string')
+      .map((o: { text: string }) => o.text)
+      .join('')
+      .trim();
+
+    if (!textOut) {
+      return {
+        passed: true,
+        status: 'warning',
+        message: 'อัปโหลดเอกสารแล้ว (ระบบ AI ไม่สามารถสรุปผลได้ — รอคณะกรรมการตรวจด้วยตนเอง)',
+      };
+    }
+
+    const parsed = JSON.parse(textOut);
+    const extracted = {
+      detected_doc_type: String(parsed.detected_doc_type || '').trim(),
+      student_name_found: String(parsed.student_name_found || '').trim(),
+      student_id_found: String(parsed.student_id_found || '').trim(),
+      gpax_found: typeof parsed.gpax_found === 'number' && Number.isFinite(parsed.gpax_found) ? parsed.gpax_found : null,
+      conduct_result_found: String(parsed.conduct_result_found || '').trim(),
+    };
+
+    if (parsed.readable === false) {
+      return {
+        passed: true,
+        status: 'warning',
+        message: 'ภาพเอกสารอาจไม่ชัดเจน ระบบ AI อ่านไม่ครบถ้วน — อัปโหลดไว้ให้คณะกรรมการตรวจด้วยตนเองแล้ว (แนะนำให้ถ่ายใหม่ให้คมชัด)',
+        extracted,
+      };
+    }
+
+    if (parsed.is_valid_doc_type === false) {
+      const expectedLabel = docType === 'grade'
+        ? 'ใบแสดงผลการเรียน (ปพ.6 / ปพ.1 / แบบรายงานประจำตัวนักเรียน)'
+        : 'หลักฐานคุณลักษณะอันพึงประสงค์ / ใบรับรองความประพฤติ';
+      const foundLabel = extracted.detected_doc_type ? ` (ระบบตรวจพบ: ${extracted.detected_doc_type})` : '';
+      return {
+        passed: false,
+        status: 'rejected',
+        message: `ไฟล์ที่อัปโหลดไม่ใช่${expectedLabel}${foundLabel} กรุณาเลือกไฟล์เอกสารที่ถูกต้อง`,
+        extracted,
+      };
+    }
+
+    // Check student name / student ID match
+    if (expectedName && (extracted.student_name_found || extracted.student_id_found)) {
+      if (!doesNameMatch(expectedName, extracted.student_name_found, expectedStudentId, extracted.student_id_found)) {
+        return {
+          passed: false,
+          status: 'rejected',
+          message: `ชื่อในเอกสารไม่ตรงกับผู้สมัคร (ผู้สมัคร: ${expectedName} แต่ในเอกสารพบ: ${extracted.student_name_found || extracted.student_id_found}) กรุณาอัปโหลดเอกสารของตนเอง`,
+          extracted,
+        };
+      }
+    } else if (docType === 'conduct' && expectedName && !extracted.student_name_found && !extracted.student_id_found) {
+      return {
+        passed: false,
+        status: 'rejected',
+        message: `ไม่พบชื่อของ "${expectedName}" ในเอกสารใบรับรอง กรุณาอัปโหลดไฟล์ที่เห็นชื่อ-นามสกุลผู้สมัครชัดเจน`,
+        extracted,
+      };
+    }
+
+    // Check GPAX on grade sheet
+    if (docType === 'grade') {
+      if (extracted.gpax_found === null) {
+        return {
+          passed: true,
+          status: 'warning',
+          message: 'อัปโหลด ปพ. แล้ว แต่ระบบ AI อ่านตัวเลข GPA ไม่ชัดเจน — รอคณะกรรมการตรวจด้วยตนเอง',
+          extracted,
+        };
+      }
+      if (extracted.gpax_found < minGpax) {
+        return {
+          passed: false,
+          status: 'rejected',
+          message: `เกรดเฉลี่ยในเอกสาร (${extracted.gpax_found.toFixed(2)}) ต่ำกว่าเกณฑ์ขั้นต่ำที่กำหนด (${minGpax.toFixed(2)})`,
+          extracted,
+        };
+      }
+      if (expectedGpax !== null && Math.abs(extracted.gpax_found - expectedGpax) > 0.015) {
+        return {
+          passed: false,
+          status: 'rejected',
+          message: `เกรดเฉลี่ยในเอกสาร (${extracted.gpax_found.toFixed(2)}) ไม่ตรงกับ GPAX ที่กรอกไว้ (${expectedGpax.toFixed(2)}) กรุณาแก้ไข GPAX ในขั้นที่ 1 ให้ตรงกับเอกสาร หรืออัปโหลดเอกสารที่ถูกต้อง`,
+          extracted,
+        };
+      }
+    }
+
+    const okMsg = docType === 'grade' && extracted.gpax_found !== null
+      ? `ตรวจเอกสารผ่านแล้ว — พบชื่อตรงกัน และ GPAX ${extracted.gpax_found.toFixed(2)} ตรงตามที่กรอก`
+      : `ตรวจเอกสารผ่านแล้ว — พบชื่อผู้สมัครตรงตามรายชื่อ`;
+
+    return { passed: true, status: 'verified', message: okMsg, extracted };
+  } catch (err) {
+    console.warn('Gemini verify exception:', err);
+    return {
+      passed: true,
+      status: 'warning',
+      message: 'อัปโหลดเอกสารแล้ว (ระบบตรวจเอกสารอัตโนมัติไม่ว่างชั่วคราว — รอคณะกรรมการตรวจด้วยตนเอง)',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function resolveStudentPhoto(
   _admin: ReturnType<typeof getAdminClient>,
   { studentId, classroom }: { studentId: string; classroom: string; photoPath?: string | null },
@@ -1004,6 +1247,85 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
       if (error) throw error;
       return jsonResponse({ path, token: data.token, signedUrl: data.signedUrl });
+    }
+
+    if (action === 'verify_doc') {
+      if (!isPartyEditable) return fail('ไม่สามารถตรวจสอบเอกสารหลังส่งใบสมัครแล้วได้', 409);
+      const targetId = String(body.memberId || existingMember.id);
+      const docType = String(body.docType || '');
+      const path = String(body.path || '').trim();
+      if (!isUuid(targetId) || !['grade', 'conduct'].includes(docType)) {
+        return fail('ประเภทเอกสารสำหรับตรวจสอบไม่ถูกต้อง');
+      }
+      if (targetId !== existingMember.id && !isLeader) {
+        return fail('ไม่มีสิทธิ์ตรวจสอบเอกสารของสมาชิกคนอื่น', 403);
+      }
+      if (!path || !isValidMemberStoragePath(path, myParty.id, targetId)) {
+        return fail('เส้นทางไฟล์ไม่ถูกต้อง', 403);
+      }
+
+      const { data: target } = await admin
+        .from('recruitment_members')
+        .select('id, full_name, student_id, gpax, member_submitted_at, member_status, review_note')
+        .eq('id', targetId)
+        .eq('party_id', myParty.id)
+        .maybeSingle();
+      if (!target) return fail('ไม่พบสมาชิกในพรรคนี้', 404);
+      if (isMemberLocked(target)) {
+        return fail('ใบสมัครนี้ถูกยืนยันส่งและล็อกแล้ว', 409);
+      }
+
+      const rawGpax = body.expectedGpax !== undefined && body.expectedGpax !== null && body.expectedGpax !== ''
+        ? Number(body.expectedGpax)
+        : (target.gpax !== null && target.gpax !== undefined ? Number(target.gpax) : null);
+      const expectedGpax = rawGpax !== null && Number.isFinite(rawGpax) ? rawGpax : null;
+
+      if (docType === 'grade' && expectedGpax === null) {
+        await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+        return fail('กรุณากรอกและบันทึกเกรดเฉลี่ยสะสม (GPAX) ในขั้นที่ 1 ก่อนอัปโหลดใบแสดงผลการเรียน (ปพ.6)', 422);
+      }
+
+      const { data: blob, error: dlErr } = await admin.storage.from(BUCKET).download(path);
+      if (dlErr || !blob) {
+        return fail('ไม่พบไฟล์ที่อัปโหลดในระบบ กรุณาลองอัปโหลดใหม่อีกครั้ง', 404);
+      }
+      const fileBytes = new Uint8Array(await blob.arrayBuffer());
+      const ext = path.split('.').pop()?.toLowerCase() || '';
+      const mimeType = ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'png'
+        ? 'image/png'
+        : ext === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
+
+      const result = await verifyDocumentWithGemini({
+        fileBytes,
+        mimeType,
+        docType: docType as 'grade' | 'conduct',
+        expectedName: String(target.full_name || ''),
+        expectedStudentId: String(target.student_id || ''),
+        expectedGpax,
+        minGpax: Number(settings.min_gpax ?? 3.0),
+      });
+
+      if (!result.passed) {
+        await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+        return jsonResponse({ error: result.message, verification: result }, 422);
+      }
+
+      if (result.status === 'warning') {
+        const tag = docType === 'grade' ? '[AI เตือน: ปพ. อ่านไม่ชัด รอตรวจซ้ำ]' : '[AI เตือน: ใบรับรองอ่านไม่ชัด รอตรวจซ้ำ]';
+        const prevNote = String(target.review_note || '').trim();
+        if (!prevNote.includes(tag)) {
+          await admin
+            .from('recruitment_members')
+            .update({ review_note: prevNote ? `${prevNote}\n${tag}` : tag, updated_at: new Date().toISOString() })
+            .eq('id', target.id);
+        }
+      }
+
+      return jsonResponse({ verification: result });
     }
 
     if (action === 'get_doc_url') {
