@@ -478,16 +478,33 @@
 
 @media print {
   @page { size: A4 portrait; margin: 0; }
-  body * { visibility: hidden; }
-  .consent-print-overlay, .consent-print-overlay * { visibility: visible; }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body:has(.consent-print-overlay) > *:not(.consent-print-overlay) {
+    display: none !important;
+  }
   .no-print { display: none !important; }
-  .consent-print-overlay { position: static; background: #fff; padding: 0; overflow: visible; }
+  .consent-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: #fff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
   .app-a4-stack { gap: 0; display: block; }
   .app-a4-page-frame {
     width: 210mm !important;
     height: 297mm !important;
     margin: 0 !important;
-    overflow: visible !important;
+    overflow: hidden !important;
     page-break-after: always;
     break-after: page;
   }

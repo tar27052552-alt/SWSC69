@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { ACADEMIC_YEAR } from './recruitmentConfig';
 import { toThaiDigits } from './thaiDateUtils';
@@ -26,7 +27,7 @@ export default function ConsentFormPrint({ member, party, blank = false, onClose
   const yearThai = toThaiDigits(ACADEMIC_YEAR);
   const prevYearThai = toThaiDigits(ACADEMIC_YEAR - 1);
 
-  return (
+  const overlay = (
     <div className="consent-print-overlay" role="dialog" aria-modal="true" aria-label="หนังสือยินยอมผู้ปกครอง">
       <div className="consent-print-toolbar no-print">
         <div className="consent-print-meta">
@@ -133,4 +134,6 @@ export default function ConsentFormPrint({ member, party, blank = false, onClose
       </article>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay;
 }

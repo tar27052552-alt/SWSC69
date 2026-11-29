@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import './printForms.css';
 import { calculateAge, formatThaiBirthDate, toThaiDigits } from './thaiDateUtils';
@@ -478,7 +479,7 @@ export default function ApplicationFormPrint({
         ? `เอกสารสภานักเรียนหมายเลข ๑ — บัญชีรายชื่อคณะกรรมการสภานักเรียน (${toThaiDigits(targetCount)} คน)`
         : `เอกสารสภานักเรียนหมายเลข ๑ — รวมเล่มทั้งพรรค ${party?.party_name || ''} (บัญชีรายชื่อ + ใบสมัคร ${toThaiDigits(members.length)} คน)`;
 
-  return (
+  const overlay = (
     <div className="consent-print-overlay" role="dialog" aria-modal="true" aria-label={titleText}>
       <div className="consent-print-toolbar no-print">
         <div className="consent-print-meta">
@@ -525,4 +526,6 @@ export default function ApplicationFormPrint({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(overlay, document.body) : overlay;
 }
