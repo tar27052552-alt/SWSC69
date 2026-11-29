@@ -214,7 +214,7 @@ export default function ApplyApp() {
   const isRegOpen = settingsLoaded
     && Boolean(settings.is_open)
     && !countdown?.expired
-    && (!isUpcoming || userEmail === '32650@sappha.ac.th');
+    && !isUpcoming;
   const hasAcceptedPdpa = useMemo(() => {
     if (!userEmail) return false;
     if (pdpaAcceptedFor === userEmail) return true;
