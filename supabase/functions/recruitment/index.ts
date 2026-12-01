@@ -6,6 +6,97 @@ const BUCKET = 'recruitment-docs';
 const ALLOWED_DOC_TYPES = new Set(['grade', 'conduct', 'consent']);
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const ALLOWED_CLASSROOMS = new Set(Array.from({ length: 14 }, (_, i) => `ม.4/${i + 1}`));
+const APPLY_PORTAL_URL = 'https://swscofficial.com/apply/';
+const ADMIN_RECRUITMENT_URL = 'https://swscofficial.com/admin/#/admin-recruitment';
+const ADMIN_NOTIFY_EMAIL = 'swscsappha@sappha.ac.th';
+
+function escapeEmailHtml(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildRecruitmentEmailHtml(opts: {
+  badgeText: string;
+  badgeBg: string;
+  badgeColor: string;
+  title: string;
+  greeting: string;
+  bodyHtml: string;
+  noteText?: string;
+  ctaLabel: string;
+  ctaUrl: string;
+}): string {
+  const noteBlock = opts.noteText
+    ? `<div style="margin:16px 0;padding:14px 16px;background:#fef2f2;border-left:4px solid #dc2626;border-radius:8px;color:#991b1b;font-size:14px;line-height:1.6;">
+        <div style="font-weight:700;margin-bottom:4px;">หมายเหตุจากคณะกรรมการสภานักเรียน:</div>
+        <div style="white-space:pre-line;">${escapeEmailHtml(opts.noteText)}</div>
+      </div>`
+    : '';
+  return `<!DOCTYPE html>
+<html lang="th">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:24px 12px;background:#f5f3ff;font-family:'Prompt','Sarabun',Tahoma,Arial,sans-serif;color:#1f2937;">
+  <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e9d5ff;box-shadow:0 8px 24px rgba(76,29,149,0.08);">
+    <div style="background:linear-gradient(135deg,#3b0764,#6d28d9);padding:22px 24px;color:#ffffff;">
+      <div style="font-size:12px;letter-spacing:0.6px;opacity:0.9;font-weight:600;">SWSC.OFFICIAL • ปีการศึกษา ${ACADEMIC_YEAR}</div>
+      <div style="font-size:19px;font-weight:700;margin-top:4px;">ระบบรับสมัครคณะกรรมการสภานักเรียน</div>
+    </div>
+    <div style="padding:24px;">
+      <div style="display:inline-block;padding:5px 12px;border-radius:999px;background:${opts.badgeBg};color:${opts.badgeColor};font-size:12.5px;font-weight:700;margin-bottom:12px;">
+        ${escapeEmailHtml(opts.badgeText)}
+      </div>
+      <h2 style="margin:0 0 12px;font-size:19px;color:#111827;line-height:1.4;">${escapeEmailHtml(opts.title)}</h2>
+      <p style="margin:0 0 12px;font-size:14.5px;line-height:1.7;color:#374151;">${escapeEmailHtml(opts.greeting)}</p>
+      <div style="font-size:14.5px;line-height:1.75;color:#374151;">${opts.bodyHtml}</div>
+      ${noteBlock}
+      <div style="margin-top:22px;text-align:center;">
+        <a href="${escapeEmailHtml(opts.ctaUrl)}" style="display:inline-block;padding:12px 26px;background:#6d28d9;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:700;font-size:14.5px;">
+          ${escapeEmailHtml(opts.ctaLabel)}
+        </a>
+      </div>
+    </div>
+    <div style="padding:14px 24px;background:#faf5ff;border-top:1px solid #f3e8ff;font-size:12px;color:#6b7280;text-align:center;line-height:1.6;">
+      อีเมลฉบับนี้ส่งอัตโนมัติจากระบบรับสมัครคณะกรรมการสภานักเรียน โรงเรียนสรรพวิทยาคม<br/>
+      หากมีข้อสงสัยติดต่อ ${ADMIN_NOTIFY_EMAIL}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+async function sendRecruitmentEmail(params: { to: string; subject: string; htmlBody: string }): Promise<void> {
+  const mailerUrl = (Deno.env.get('RECRUITMENT_MAILER_URL') || '').trim();
+  const mailerSecret = (Deno.env.get('RECRUITMENT_MAILER_SECRET') || '').trim();
+  const to = String(params.to || '').trim();
+  if (!mailerUrl || !mailerSecret || !to || !to.includes('@')) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(mailerUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        secret: mailerSecret,
+        to,
+        subject: params.subject,
+        htmlBody: params.htmlBody,
+      }),
+    });
+    if (!res.ok) {
+      console.warn('Recruitment mailer HTTP error:', res.status, await res.text().catch(() => ''));
+    }
+  } catch (err) {
+    console.warn('Recruitment mailer exception:', err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function sanitizeSignatureData(raw: unknown): string | null {
   if (raw === '' || raw === null || raw === undefined) return '';
@@ -675,6 +766,47 @@ Deno.serve(async (req) => {
           .select('*')
           .single();
         if (error) throw error;
+
+        const isRevision = patch.member_status === 'revision_requested'
+          || patch.doc_grade_status === 'revision_requested'
+          || patch.doc_conduct_status === 'revision_requested'
+          || patch.doc_consent_status === 'revision_requested';
+        const isApproved = patch.member_status === 'approved';
+        if (updated?.email && (isRevision || isApproved)) {
+          const memberDisplayName = `${updated.prefix || ''}${updated.full_name || ''}`.trim() || updated.email;
+          if (isRevision) {
+            await sendRecruitmentEmail({
+              to: updated.email,
+              subject: '[SWSC] แจ้งตีกลับเอกสารรับสมัครสภานักเรียนเพื่อแก้ไข',
+              htmlBody: buildRecruitmentEmailHtml({
+                badgeText: 'ต้องแก้ไขเอกสาร',
+                badgeBg: '#fee2e2',
+                badgeColor: '#b91c1c',
+                title: 'คณะกรรมการสภานักเรียนขอให้แก้ไขข้อมูล/เอกสารใบสมัคร',
+                greeting: `เรียน ${memberDisplayName}`,
+                bodyHtml: `<p style="margin:0;">ใบสมัครของคุณถูกปลดล็อกเพื่อให้แก้ไขข้อมูลหรืออัปโหลดเอกสารเพิ่มเติมเรียบร้อยแล้ว กรุณาเข้าสู่ระบบเพื่อตรวจสอบหมายเหตุด้านล่าง แก้ไขให้ครบถ้วน และกดยืนยันส่งใบสมัครใหม่อีกครั้ง</p>`,
+                noteText: String(updated.review_note || 'กรุณาตรวจสอบรายละเอียดเอกสารในระบบ'),
+                ctaLabel: 'เปิดระบบเพื่อแก้ไขใบสมัคร',
+                ctaUrl: APPLY_PORTAL_URL,
+              }),
+            });
+          } else if (isApproved) {
+            await sendRecruitmentEmail({
+              to: updated.email,
+              subject: '[SWSC] เอกสารใบสมัครสภานักเรียนของคุณผ่านการตรวจสอบแล้ว',
+              htmlBody: buildRecruitmentEmailHtml({
+                badgeText: 'ผ่านการตรวจสอบแล้ว',
+                badgeBg: '#dcfce7',
+                badgeColor: '#15803d',
+                title: 'เอกสารใบสมัครของคุณผ่านการตรวจสอบเรียบร้อยแล้ว',
+                greeting: `เรียน ${memberDisplayName}`,
+                bodyHtml: `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบข้อมูลและเอกสารประกอบการสมัครของคุณครบถ้วนแล้ว สถานะปัจจุบันคือ <strong>ผ่านการตรวจสอบ</strong></p>`,
+                ctaLabel: 'ดูสถานะใบสมัครในระบบ',
+                ctaUrl: APPLY_PORTAL_URL,
+              }),
+            });
+          }
+        }
         return jsonResponse({ member: updated });
       }
 
@@ -686,6 +818,13 @@ Deno.serve(async (req) => {
           '5': 'pass', '6': 'pass', '7': 'pass', '8': 'pass',
           overall: 'pass',
         };
+        const { data: prevMembers } = await admin
+          .from('recruitment_members')
+          .select('id, member_status')
+          .eq('party_id', body.partyId)
+          .eq('academic_year', ACADEMIC_YEAR);
+        const alreadyApproved = new Set((prevMembers || []).filter((m) => m.member_status === 'approved').map((m) => m.id));
+
         const { data: updated, error } = await admin
           .from('recruitment_members')
           .update({
@@ -700,6 +839,29 @@ Deno.serve(async (req) => {
           .eq('academic_year', ACADEMIC_YEAR)
           .select('*');
         if (error) throw error;
+
+        const newlyApproved = (updated || []).filter((m) => m.email && !alreadyApproved.has(m.id));
+        if (newlyApproved.length > 0) {
+          await Promise.allSettled(
+            newlyApproved.map((m) => {
+              const memberDisplayName = `${m.prefix || ''}${m.full_name || ''}`.trim() || m.email;
+              return sendRecruitmentEmail({
+                to: m.email,
+                subject: '[SWSC] เอกสารใบสมัครสภานักเรียนของคุณผ่านการตรวจสอบแล้ว',
+                htmlBody: buildRecruitmentEmailHtml({
+                  badgeText: 'ผ่านการตรวจสอบแล้ว',
+                  badgeBg: '#dcfce7',
+                  badgeColor: '#15803d',
+                  title: 'เอกสารใบสมัครของคุณผ่านการตรวจสอบเรียบร้อยแล้ว',
+                  greeting: `เรียน ${memberDisplayName}`,
+                  bodyHtml: `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบข้อมูลและเอกสารประกอบการสมัครของคุณครบถ้วนแล้ว สถานะปัจจุบันคือ <strong>ผ่านการตรวจสอบ</strong></p>`,
+                  ctaLabel: 'ดูสถานะใบสมัครในระบบ',
+                  ctaUrl: APPLY_PORTAL_URL,
+                }),
+              });
+            }),
+          );
+        }
         return jsonResponse({ members: updated || [] });
       }
 
@@ -725,6 +887,69 @@ Deno.serve(async (req) => {
           .select('*')
           .single();
         if (error) throw error;
+
+        if (updated && ['approved', 'revision_requested', 'rejected'].includes(updated.status)) {
+          const partyLabel = updated.party_name || 'พรรคของคุณ';
+          if (updated.status === 'approved') {
+            const numText = updated.party_number ? ` (หมายเลขพรรค ${updated.party_number})` : '';
+            const { data: partyMembers } = await admin
+              .from('recruitment_members')
+              .select('email, prefix, full_name')
+              .eq('party_id', updated.id);
+            const recipients = Array.from(
+              new Map(
+                [
+                  ...(partyMembers || []),
+                  ...(updated.leader_email ? [{ email: updated.leader_email, prefix: '', full_name: `หัวหน้าพรรค ${partyLabel}` }] : []),
+                ]
+                  .filter((r) => r.email)
+                  .map((r) => [String(r.email).toLowerCase(), r]),
+              ).values(),
+            );
+            await Promise.allSettled(
+              recipients.map((r) => {
+                const displayName = `${r.prefix || ''}${r.full_name || ''}`.trim() || r.email;
+                return sendRecruitmentEmail({
+                  to: r.email,
+                  subject: `[SWSC] ยินดีด้วย! พรรค "${partyLabel}" ได้รับการอนุมัติสมัครรับเลือกตั้งแล้ว`,
+                  htmlBody: buildRecruitmentEmailHtml({
+                    badgeText: 'พรรคได้รับการอนุมัติแล้ว',
+                    badgeBg: '#dcfce7',
+                    badgeColor: '#15803d',
+                    title: `พรรค "${partyLabel}"${numText} ผ่านการรับรองการสมัครแล้ว`,
+                    greeting: `เรียน ${displayName}`,
+                    bodyHtml: `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบและอนุมัติใบสมัครของพรรค <strong>${escapeEmailHtml(partyLabel)}${escapeEmailHtml(numText)}</strong> เรียบร้อยแล้ว ขอให้ติดตามกำหนดการหาเสียงและวันเลือกตั้งในระบบ</p>`,
+                    ctaLabel: 'ดูรายละเอียดในระบบรับสมัคร',
+                    ctaUrl: APPLY_PORTAL_URL,
+                  }),
+                });
+              }),
+            );
+          } else if (updated.leader_email) {
+            const isRev = updated.status === 'revision_requested';
+            await sendRecruitmentEmail({
+              to: updated.leader_email,
+              subject: isRev
+                ? `[SWSC] แจ้งตีกลับใบสมัครพรรค "${partyLabel}" เพื่อแก้ไข`
+                : `[SWSC] แจ้งผลการพิจารณาใบสมัครพรรค "${partyLabel}"`,
+              htmlBody: buildRecruitmentEmailHtml({
+                badgeText: isRev ? 'ต้องแก้ไขใบสมัครพรรค' : 'ไม่ผ่านการพิจารณา',
+                badgeBg: '#fee2e2',
+                badgeColor: '#b91c1c',
+                title: isRev
+                  ? `พรรค "${partyLabel}" ถูกส่งกลับเพื่อแก้ไขข้อมูล/เอกสาร`
+                  : `แจ้งผลการพิจารณาใบสมัครพรรค "${partyLabel}"`,
+                greeting: `เรียน หัวหน้าพรรค ${partyLabel}`,
+                bodyHtml: isRev
+                  ? `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบใบสมัครพรรคของคุณแล้ว และขอให้แก้ไขข้อมูลหรือเอกสารตามหมายเหตุด้านล่าง จากนั้นกดส่งใบสมัครพรรคใหม่อีกครั้ง</p>`
+                  : `<p style="margin:0;">คณะกรรมการสภานักเรียนได้พิจารณาใบสมัครของพรรค <strong>${escapeEmailHtml(partyLabel)}</strong> แล้ว ไม่สามารถอนุมัติได้ตามหมายเหตุด้านล่าง</p>`,
+                noteText: String(updated.review_note || 'กรุณาตรวจสอบรายละเอียดในระบบ'),
+                ctaLabel: 'เปิดระบบรับสมัคร',
+                ctaUrl: APPLY_PORTAL_URL,
+              }),
+            });
+          }
+        }
         return jsonResponse({ party: updated });
       }
 
@@ -1460,6 +1685,22 @@ Deno.serve(async (req) => {
         })
         .eq('id', existingMember.id);
       if (smErr) throw smErr;
+
+      const memberDisplayName = `${existingMember.prefix || ''}${existingMember.full_name || ''}`.trim() || userEmail;
+      await sendRecruitmentEmail({
+        to: userEmail,
+        subject: `[SWSC] ยืนยันการส่งใบสมัครส่วนตัว — พรรค "${myParty.party_name}"`,
+        htmlBody: buildRecruitmentEmailHtml({
+          badgeText: 'ส่งใบสมัครส่วนตัวแล้ว',
+          badgeBg: '#ede9fe',
+          badgeColor: '#5b21b6',
+          title: 'ระบบได้รับใบสมัครส่วนตัวของคุณเรียบร้อยแล้ว',
+          greeting: `เรียน ${memberDisplayName}`,
+          bodyHtml: `<p style="margin:0 0 8px;">คุณได้ยืนยันและส่งใบสมัครส่วนตัวเข้าสังกัดพรรค <strong>${escapeEmailHtml(myParty.party_name)}</strong> ในตำแหน่ง <strong>${escapeEmailHtml(existingMember.position_label || existingMember.position_key)}</strong> เรียบร้อยแล้ว</p><p style="margin:0;">ขั้นตอนถัดไป: รอให้สมาชิกครบ ${Number(settings.target_member_count || 29)} คน และให้หัวหน้าพรรคกดส่งใบสมัครพรรครวมให้คณะกรรมการสภานักเรียนตรวจสอบ</p>`,
+          ctaLabel: 'ตรวจสอบสถานะในระบบ',
+          ctaUrl: APPLY_PORTAL_URL,
+        }),
+      });
       return jsonResponse(await loadMyState());
     }
 
@@ -1554,6 +1795,22 @@ Deno.serve(async (req) => {
         })
         .eq('id', myParty.id);
       if (uErr) throw uErr;
+
+      const leaderDisplayName = `${existingMember.prefix || ''}${existingMember.full_name || ''}`.trim() || userEmail;
+      await sendRecruitmentEmail({
+        to: ADMIN_NOTIFY_EMAIL,
+        subject: `[SWSC Admin] มีพรรคใหม่ส่งใบสมัครแล้ว: "${myParty.party_name}" (${list.length} คน)`,
+        htmlBody: buildRecruitmentEmailHtml({
+          badgeText: 'มีใบสมัครพรรคใหม่รอตรวจ',
+          badgeBg: '#fef3c7',
+          badgeColor: '#92400e',
+          title: `พรรค "${myParty.party_name}" กดส่งใบสมัครเข้ามาแล้ว`,
+          greeting: 'เรียน คณะกรรมการสภานักเรียน',
+          bodyHtml: `<p style="margin:0 0 8px;"><strong>ชื่อพรรค:</strong> ${escapeEmailHtml(myParty.party_name)}<br/><strong>หัวหน้าพรรค:</strong> ${escapeEmailHtml(leaderDisplayName)} (${escapeEmailHtml(userEmail)})<br/><strong>จำนวนสมาชิก:</strong> ${list.length} คน (ยืนยันครบทุกคนแล้ว)</p><p style="margin:0;">สามารถเข้าหน้าผู้ดูแลระบบเพื่อตรวจสอบเอกสารและคุณสมบัติของสมาชิกทั้งหมดได้ทันที</p>`,
+          ctaLabel: 'เปิดหน้า Admin ตรวจใบสมัคร',
+          ctaUrl: ADMIN_RECRUITMENT_URL,
+        }),
+      });
 
       return jsonResponse(await loadMyState());
     }
