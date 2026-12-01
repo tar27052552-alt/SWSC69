@@ -918,7 +918,9 @@ Deno.serve(async (req) => {
                     badgeColor: '#15803d',
                     title: `พรรค "${partyLabel}"${numText} ผ่านการรับรองการสมัครแล้ว`,
                     greeting: `เรียน ${displayName}`,
-                    bodyHtml: `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบและอนุมัติใบสมัครของพรรค <strong>${escapeEmailHtml(partyLabel)}${escapeEmailHtml(numText)}</strong> เรียบร้อยแล้ว ขอให้ติดตามกำหนดการหาเสียงและวันเลือกตั้งในระบบ</p>`,
+                    bodyHtml: updated.party_number
+                      ? `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบและอนุมัติใบสมัครของพรรค <strong>${escapeEmailHtml(partyLabel)}${escapeEmailHtml(numText)}</strong> เรียบร้อยแล้ว ขอให้ติดตามกำหนดการหาเสียงและวันเลือกตั้งในระบบ</p>`
+                      : `<p style="margin:0;">คณะกรรมการสภานักเรียนได้ตรวจสอบและอนุมัติใบสมัครของพรรค <strong>${escapeEmailHtml(partyLabel)}</strong> เรียบร้อยแล้ว ขอให้ติดตามกำหนดการจับสลากหมายเลขพรรค การหาเสียง และวันเลือกตั้งได้ในระบบ</p>`,
                     ctaLabel: 'ดูรายละเอียดในระบบรับสมัคร',
                     ctaUrl: APPLY_PORTAL_URL,
                   }),
