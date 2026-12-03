@@ -1,11 +1,11 @@
-.learning-admin { max-width: 1500px; margin: auto; padding: 24px; color: #242044; }
+.learning-admin { max-width: 1500px; margin: auto; padding: 0 0 40px; color: var(--text); }
 .learning-admin button, .learning-admin input, .learning-admin textarea, .learning-admin select { font: inherit; }
 .learning-admin button { cursor: pointer; }
 .learning-admin button:disabled { cursor: not-allowed; opacity: .5; }
-.learning-admin-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 25px 28px; background: #241b53; color: #fff; border-radius: 20px; }
-.learning-admin-head span { color: #f4c869; font-weight: 700; }
-.learning-admin-head h1 { margin: 3px 0; font-size: 32px; }
-.learning-admin-head p { margin: 0; color: #d6d1e9; }
+.learning-admin-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 22px 24px; background: linear-gradient(135deg, #2e1065 0%, #5b21b6 100%); color: #fff; border-radius: var(--radius-lg); border-top: 2px solid var(--gold); box-shadow: var(--shadow-md); }
+.learning-admin-head span { color: #fde68a; font-weight: 700; }
+.learning-admin-head h1 { margin: 3px 0; font-size: 24px; font-weight: 800; }
+.learning-admin-head p { margin: 0; color: #e9d5ff; font-size: 13.5px; }
 .learning-admin-state { display: grid; gap: 3px; min-width: 170px; padding: 12px 16px; background: #ffffff1c; border-radius: 12px; }
 .learning-admin-state small { color: #e1dbf3; }
 .learning-admin-notice { margin: 16px 0; padding: 11px 15px; border-radius: 10px; background: #fff5d9; color: #6c5115; }

@@ -55,7 +55,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_id uuid; v_start date;v_end date;v_today date:=(now() at time zone 'Asia/Bangkok')::date;
  v_days jsonb;v_day jsonb;v_old jsonb;v_new jsonb;v_all uuid[];v_conflict text;v_result jsonb;
 begin
- if not coalesce(private.can_manage_department(2),false) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน' using errcode='42501';end if;
+ if not (coalesce(private.can_manage_department(2),false) or coalesce(private.can_manage_department(7),false)) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน' using errcode='42501';end if;
  perform pg_advisory_xact_lock(7169001);
  v_start=(p_event->>'date')::date;v_end=coalesce(nullif(p_event->>'end_date','')::date,v_start);
  if v_start is null or v_end<v_start or v_end-v_start>365 then raise exception 'ช่วงวันที่กิจกรรมไม่ถูกต้อง';end if;
@@ -118,7 +118,7 @@ alter function public.delete_council_event(uuid) set schema private;
 alter function private.delete_council_event(uuid) rename to delete_council_event_legacy;
 revoke all on function private.delete_council_event_legacy(uuid) from public,anon,authenticated;
 create function public.delete_council_event(p_event_id uuid) returns void language plpgsql security definer set search_path='' as $$begin
- if not coalesce(private.can_manage_department(2),false) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน';end if;
+ if not (coalesce(private.can_manage_department(2),false) or coalesce(private.can_manage_department(7),false)) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน';end if;
  perform pg_advisory_xact_lock(7169001);
  if exists(select 1 from public.event_attendance_days d where d.event_id=p_event_id and (d.date<(now() at time zone 'Asia/Bangkok')::date or exists(select 1 from public.student_attendance a join public.event_day_participants p on a.user_id=p.user_id::text and a.date::date=p.date where p.event_id=d.event_id and p.date=d.date))) then raise exception 'กิจกรรมมีวันที่ล็อกหรือมีผลเช็คชื่อแล้ว ไม่สามารถลบได้';end if;
  if exists(select 1 from private.event_attendance_legacy_snapshot l where l.event_id=p_event_id and cardinality(l.participants)>0 and (l.event->>'date')::date<(now() at time zone 'Asia/Bangkok')::date) then raise exception 'กิจกรรมมีวันที่ผ่านมาแล้ว ไม่สามารถลบได้';end if;
@@ -159,7 +159,7 @@ language plpgsql stable security definer set search_path='' as $$declare v_user 
 revoke all on function public.get_my_event_attendance(date,date) from public,anon;grant execute on function public.get_my_event_attendance(date,date) to authenticated;
 create function public.get_event_attendance_report(p_date date) returns jsonb
 language plpgsql stable security definer set search_path='' as $$begin
- if not coalesce(private.can_manage_department(2),false) then raise exception 'ไม่มีสิทธิ์ดูรายงาน' using errcode='42501';end if;
+ if not (coalesce(private.can_manage_department(2),false) or coalesce(private.can_manage_department(7),false)) then raise exception 'ไม่มีสิทธิ์ดูรายงาน' using errcode='42501';end if;
  return coalesce((select jsonb_agg(jsonb_build_object('user_id',p.user_id,'name',u.name,'nickname',u.nickname,'context',private.event_checkin_context(p.user_id,p.date,now() at time zone 'Asia/Bangkok')) order by u.name) from public.event_day_participants p join public.users u on u.id=p.user_id where p.date=p_date),'[]'::jsonb);end $$;
 revoke all on function public.get_event_attendance_report(date) from public,anon;grant execute on function public.get_event_attendance_report(date) to authenticated;
 
@@ -210,7 +210,7 @@ revoke all on function public.record_my_checkin(text,double precision,double pre
 
 create function public.get_event_attendance_editor(p_event_id uuid) returns jsonb
 language plpgsql stable security definer set search_path='' as $$declare v_event public.events%rowtype;v_result jsonb;begin
- if not coalesce(private.can_manage_department(2),false) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน' using errcode='42501';end if;
+ if not (coalesce(private.can_manage_department(2),false) or coalesce(private.can_manage_department(7),false)) then raise exception 'ไม่มีสิทธิ์จัดการปฏิทิน' using errcode='42501';end if;
  select * into v_event from public.events where id=p_event_id;if not found then raise exception 'ไม่พบกิจกรรม';end if;
  select coalesce(jsonb_agg(jsonb_build_object('date',g::date,'mode',coalesce(d.mode,case when v_event.check_attendance then 'check' else 'exempt' end),
  'opens_at',coalesce(to_char(d.opens_at,'HH24:MI'),v_event.attendance_start_time,'07:00'),

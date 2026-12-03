@@ -3,7 +3,9 @@ export function normalizeUploadFileName(fileName) {
   if (typeof fileName !== 'string' || !fileName.trim()) {
     throw new Error('กรุณาระบุชื่อไฟล์ก่อนอัปโหลด');
   }
-  const clean = fileName.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-');
+  const clean = Array.from(fileName.trim(), (ch) => (ch.charCodeAt(0) <= 0x1f ? '-' : ch))
+    .join('')
+    .replace(/[\\/:*?"<>|]/g, '-');
   if (clean.length <= 180) return clean;
   const extension = clean.match(/\.[a-zA-Z0-9]{1,16}$/)?.[0] || '';
   let stem = clean.slice(0, 180 - extension.length);

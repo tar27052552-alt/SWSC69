@@ -1,4 +1,4 @@
-.pf-admin { --pf-admin-purple:#7137a3; padding-bottom:40px; }
+.pf-admin { --pf-admin-purple: var(--primary, #6d28d9); padding-bottom:40px; }
 .pf-upload-help { color:#9c88aa; font-size:12px; line-height:1.8; margin:-6px 0 18px; }
 .pf-upload-preview { width:120px; margin:0 0 20px; }
 .pf-upload-preview img,.pf-upload-placeholder { width:120px; height:150px; object-fit:cover; border-radius:10px; border:2px solid #dfc9ee; background:#f5eff9; }
@@ -9,7 +9,7 @@
 .pf-form-more summary { cursor:pointer; color:#866297; font-size:13px; font-weight:600; min-height:28px; }
 .pf-form-more[open] summary { margin-bottom:18px; }
 .pf-form-more label:last-child { margin-bottom:0; }
-.pf-admin .pf-admin-heading { padding:30px 32px; border-radius:24px; background:radial-gradient(ellipse at 100% 0,#8148ad50,transparent 65%),linear-gradient(115deg,#29103d,#51216e); color:#fff; box-shadow:0 14px 35px #4c22681a; border-top:2px solid #edc974; }
+.pf-admin .pf-admin-heading { padding:22px 24px; border-radius:var(--radius-lg, 16px); background:linear-gradient(135deg, #2e1065 0%, #5b21b6 100%); color:#fff; box-shadow:var(--shadow-md); border-top:2px solid var(--gold, #eab308); }
 .pf-admin .pf-admin-heading .pf-eyebrow { color:#eac478; font-size:11px; }
 .pf-admin .pf-admin-heading h1 { font-size:28px; margin:10px 0; }
 .pf-admin .pf-admin-heading p { color:#d7c3e6; margin-bottom:0; font-size:14px; line-height:1.8; }

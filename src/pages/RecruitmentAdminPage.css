@@ -18,17 +18,19 @@
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
-  background: linear-gradient(135deg, #ffffff 0%, #faf5ff 65%, #fffbeb 100%);
-  border: 1px solid #e9dff2;
-  border-radius: 20px;
+  background: linear-gradient(135deg, #2e1065 0%, #5b21b6 100%);
+  border: 1px solid rgba(109, 40, 217, 0.25);
+  border-top: 2px solid var(--gold, #eab308);
+  border-radius: var(--radius-lg, 16px);
   padding: 22px 24px;
-  box-shadow: 0 8px 24px rgba(74, 29, 150, 0.05);
+  color: #ffffff;
+  box-shadow: var(--shadow-md);
 }
 .rec-header h1 {
   margin: 0 0 4px;
   font-size: 22px;
   font-weight: 800;
-  color: #1e0a2e;
+  color: #ffffff;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -36,7 +38,7 @@
 .rec-header p {
   margin: 0;
   font-size: 13.5px;
-  color: #52525b;
+  color: #e9d5ff;
 }
 .rec-header-actions {
   display: flex;
