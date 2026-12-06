@@ -18,9 +18,9 @@
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
-  background: linear-gradient(135deg, #2e1065 0%, #5b21b6 100%);
-  border: 1px solid rgba(109, 40, 217, 0.25);
-  border-top: 2px solid var(--gold, #eab308);
+  background: linear-gradient(135deg, var(--purple-900, #1e0a2e) 0%, var(--purple-700, #4a1270) 55%, var(--purple-600, #6b21a8) 100%);
+  border: 1px solid rgba(107, 33, 168, 0.25);
+  border-top: 3px solid var(--gold-400, #fbbf24);
   border-radius: var(--radius-lg, 16px);
   padding: 22px 24px;
   color: #ffffff;
@@ -124,7 +124,7 @@
   color: #6b21a8;
 }
 .rec-tab.active {
-  background: linear-gradient(135deg, #5b3a6e, #6b21a8);
+  background: linear-gradient(135deg, var(--purple-700, #4a1270), var(--purple-600, #6b21a8));
   color: #fff;
   box-shadow: 0 4px 12px rgba(107, 33, 168, 0.25);
 }
@@ -145,7 +145,7 @@
   font-family: inherit;
 }
 .rec-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.rec-btn-purple { background: linear-gradient(135deg, #5b3a6e, #6b21a8); color: #fff; }
+.rec-btn-purple { background: linear-gradient(135deg, var(--purple-700, #4a1270), var(--purple-600, #6b21a8)); color: #fff; }
 .rec-btn-purple:hover:not(:disabled) { filter: brightness(1.08); }
 .rec-btn-gold { background: linear-gradient(135deg, #fcd34d, #f59e0b); color: #1e0a2e; }
 .rec-btn-gold:hover:not(:disabled) { filter: brightness(1.05); }

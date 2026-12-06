@@ -9,7 +9,6 @@ export default function SettingsPage() {
   const { user } = useAuth();
   const [passwords, setPasswords] = useState({ old: '', new: '', confirm: '' });
 
-  const pushSupported = 'Notification' in window;
   const [notificationPermission, setNotificationPermission] = useState(
     'Notification' in window ? Notification.permission : 'default'
   );
@@ -182,7 +181,9 @@ export default function SettingsPage() {
 
   useEffect(() => {
     // Always set permission from native API
-    setNotificationPermission(getNativePermission());
+    Promise.resolve().then(() => {
+      setNotificationPermission(getNativePermission());
+    });
 
     const initOneSignal = async (OneSignal) => {
       try {
@@ -200,7 +201,7 @@ export default function SettingsPage() {
           OneSignal.User?.addEventListener('change', () => {
             readOneSignalSubscription(OneSignal);
           });
-        } catch (e) { /* listener already added or not supported */ }
+        } catch { /* listener already added or not supported */ }
       } catch (err) {
         console.error("OneSignal read state error:", err);
         setPushError(err.toString());

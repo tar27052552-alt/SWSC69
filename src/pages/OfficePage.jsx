@@ -8,7 +8,7 @@ import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 const MOCK_USAGE_LOG = [];
 
 export default function OfficePage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
   const canManage = canManageDepartment(user, 4);
   const [log, setLog] = useState(MOCK_USAGE_LOG);
   const [usersList, setUsersList] = useState([]);

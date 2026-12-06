@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Send, Clock, CheckCircle, Calendar, Bell, AlertCircle, Edit3, UserCheck, MessageSquare, ShieldAlert, ChevronRight, Check } from 'lucide-react';
+import { Send, Clock, CheckCircle, Calendar, Bell, Edit3, UserCheck, MessageSquare } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabaseClient';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
@@ -45,7 +45,7 @@ const playChimeSound = () => {
 };
 
 export default function SubmitNewsPage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
 
   const [nowDate, setNowDate] = useState(() => new Date());
 
@@ -112,7 +112,7 @@ export default function SubmitNewsPage() {
             let mList = [];
             if (Array.isArray(rawM)) mList = rawM;
             else if (typeof rawM === 'string') {
-              try { mList = JSON.parse(rawM); } catch(e) { mList = [rawM]; }
+              try { mList = JSON.parse(rawM); } catch { mList = [rawM]; }
             }
             schedMap[row.day] = mList;
           });
@@ -168,7 +168,9 @@ export default function SubmitNewsPage() {
   };
 
   useEffect(() => {
-    loadNewsData();
+    Promise.resolve().then(() => {
+      loadNewsData();
+    });
 
     const channel = supabase
       .channel('submit-news-realtime')
@@ -197,7 +199,9 @@ export default function SubmitNewsPage() {
   // Pre-fill dutyForm if detail exists
   useEffect(() => {
     if (tomorrowNewsItem?.detail) {
-      setDutyForm({ detail: tomorrowNewsItem.detail || '' });
+      Promise.resolve().then(() => {
+        setDutyForm({ detail: tomorrowNewsItem.detail || '' });
+      });
     }
   }, [tomorrowNewsItem]);
 

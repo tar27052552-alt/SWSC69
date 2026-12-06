@@ -113,8 +113,10 @@ export default function MyFinesPage() {
 
   useEffect(() => {
     if (!user) return;
-    loadMyFines(true);
-    loadMyFees();
+    Promise.resolve().then(() => {
+      loadMyFines(true);
+      loadMyFees();
+    });
 
     const channel = supabase
       .channel('my-fines-realtime')

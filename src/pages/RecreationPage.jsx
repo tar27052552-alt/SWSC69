@@ -8,7 +8,7 @@ import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 const MOCK_EVENTS = [];
 
 export default function RecreationPage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
   const canManage = canManageDepartment(user, 6);
   const [events, setEvents] = useState(MOCK_EVENTS);
   const [usersList, setUsersList] = useState([]);

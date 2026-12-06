@@ -1,13 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabaseClient';
 import { 
-  Target, Trash2, Edit2, X, Plus, Save, Sparkles, 
+  Target, Trash2, Edit2, X, Plus, Save, 
   CheckCircle2, Search, RefreshCw, Users, Layers, 
-  TrendingUp, BarChart2, ListChecks, ArrowUpRight,
-  Copy, Check, AlertTriangle, ExternalLink, Shield,
-  Megaphone, Camera, Database, Info
+  TrendingUp, BarChart2, ListChecks,
+  Copy, Check, AlertTriangle, Shield,
+  Megaphone, Camera, Database
 } from 'lucide-react';
 
 const SQL_CREATE_TABLE = `-- Create web_policies table for Student Council Portal
@@ -134,12 +133,11 @@ const DEFAULT_POLICIES = [
 ];
 
 export default function ManagePoliciesPage() {
-  const { user } = useAuth();
   const [policies, setPolicies] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [tableExists, setTableExists] = useState(true);
-  const [isUsingFallback, setIsUsingFallback] = useState(false);
+  const [, setIsUsingFallback] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const [showSqlBox, setShowSqlBox] = useState(false);
 
@@ -195,7 +193,9 @@ export default function ManagePoliciesPage() {
   };
 
   useEffect(() => {
-    loadPolicies();
+    Promise.resolve().then(() => {
+      loadPolicies();
+    });
   }, []);
 
   const handleCopySql = () => {
@@ -300,7 +300,7 @@ export default function ManagePoliciesPage() {
     try {
       const parsed = Array.isArray(p.highlights) ? p.highlights : (typeof p.highlights === 'string' ? JSON.parse(p.highlights) : []);
       hText = parsed.join('\n');
-    } catch (e) {
+    } catch {
       hText = '';
     }
 
@@ -883,7 +883,7 @@ export default function ManagePoliciesPage() {
                   highlightsList = Array.isArray(p.highlights) 
                     ? p.highlights 
                     : (typeof p.highlights === 'string' ? JSON.parse(p.highlights) : []);
-                } catch (e) {
+                } catch {
                   highlightsList = [];
                 }
 

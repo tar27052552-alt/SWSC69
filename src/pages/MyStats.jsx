@@ -18,7 +18,7 @@ export default function MyStats() {
   const [meetingCount, setMeetingCount] = useState({ attended: 0, total: 0 });
   const [flagCount, setFlagCount] = useState({ done: 0, total: 0 });
   const [myDuties, setMyDuties] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadStatsData() {

@@ -1,7 +1,7 @@
 import { canManageDepartment } from '../lib/councilPermissions';
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Plus, Edit2, Check, Clock, Trash2, CheckCircle, XCircle, Info, Calendar, Sparkles, Save, X, Music, Send } from 'lucide-react';
+import { Edit2, Trash2, CheckCircle, Save, X, Music, Send } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 import { transformGoogleDriveUrl } from '../lib/googleDriveUpload';
@@ -104,8 +104,8 @@ export default function PRPage() {
 
   const [dutyMembers, setDutyMembers] = useState([]);
   const [hasDutyTomorrow, setHasDutyTomorrow] = useState(false);
-  const [isMyDutyTomorrow, setIsMyDutyTomorrow] = useState(false);
-  const [canSubmitNews, setCanSubmitNews] = useState(false);
+  const [, setIsMyDutyTomorrow] = useState(false);
+  const [, setCanSubmitNews] = useState(false);
 
   const [tab, setTab]     = useState('caption');
   // --- Caption tab state ---
@@ -116,7 +116,6 @@ export default function PRPage() {
 
   // --- News inbox state ---
   const [news, setNews]         = useState(INIT_NEWS);
-  const [showNewsForm, setShowNewsForm] = useState(false);
   const [newsForm, setNewsForm] = useState({ headline:'', detail:'', category:'ข่าวโรงเรียน' });
   const [newsFormError, setNewsFormError] = useState('');
   const [isEditingTopic, setIsEditingTopic] = useState(false);
@@ -225,7 +224,7 @@ export default function PRPage() {
           if (Array.isArray(rawMembers)) {
             members = rawMembers;
           } else if (typeof rawMembers === 'string') {
-            try { members = JSON.parse(rawMembers); } catch(e) { members = [rawMembers]; }
+            try { members = JSON.parse(rawMembers); } catch { members = [rawMembers]; }
           }
         }
         
@@ -247,7 +246,9 @@ export default function PRPage() {
   }, [user, isAdmin, isPresident, isPR, tomorrowKey, isWeek1Tomorrow]);
 
   useEffect(() => {
-    loadPRData();
+    Promise.resolve().then(() => {
+      loadPRData();
+    });
 
     // Subscribe to realtime updates for both caption queue and news
     const channel = supabase
@@ -468,9 +469,14 @@ export default function PRPage() {
 
   return (
     <div>
-      <div className="page-header">
-        <div className="page-title">📢 ฝ่ายประชาสัมพันธ์</div>
-        <div className="page-subtitle">จัดการแคปชั่นโพสต์ และรับข่าวที่คนเวรส่งมาให้ประกาศ</div>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <div className="page-title">📢 ฝ่ายประชาสัมพันธ์</div>
+          <div className="page-subtitle">จัดการแคปชั่นโพสต์ และรับข่าวที่คนเวรส่งมาให้ประกาศ</div>
+        </div>
+        <a href="#/submit-news" className="btn btn-primary" style={{ background: '#eab308', color: '#1e1033', border: 'none', textDecoration: 'none' }}>
+          ✍️ ส่งข่าวประชาสัมพันธ์
+        </a>
       </div>
 
       {/* Tab bar */}

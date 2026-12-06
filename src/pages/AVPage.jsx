@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { Plus, X, Save, Edit2, Search, Trash2, Camera } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
-import { uploadFileToDrive, transformGoogleDriveUrl, writeSheet, readSheet, syncDriveFolder, deleteCertGroup, renameCertGroup } from '../lib/googleDriveUpload';
+import { uploadFileToDrive, transformGoogleDriveUrl, readSheet, syncDriveFolder, deleteCertGroup, renameCertGroup } from '../lib/googleDriveUpload';
 import logoUrl from '../assets/logo.png';
 import CollapsibleSection from '../components/CollapsibleSection';
 
@@ -101,7 +101,7 @@ export default function AVPage() {
   const [yr, setYr] = useState(today.getFullYear());
   const [mo, setMo] = useState(today.getMonth());
   const [uploadModalTask, setUploadModalTask] = useState(null);
-  const [graphicFile, setGraphicFile] = useState(null);
+  const [, setGraphicFile] = useState(null);
   const [graphicPreview, setGraphicPreview] = useState(null);
   const [uploadingGraphic, setUploadingGraphic] = useState(false);
   const [modalGraphicFile, setModalGraphicFile] = useState(null);
@@ -200,16 +200,18 @@ export default function AVPage() {
   };
 
   useEffect(() => {
-    if (tab === 'certificates') {
-      loadCertHistory();
-      loadProjectsList();
-    }
-    if (tab === 'news') {
-      loadNewsList();
-    }
-    if (tab === 'obec') {
-      loadObecList();
-    }
+    Promise.resolve().then(() => {
+      if (tab === 'certificates') {
+        loadCertHistory();
+        loadProjectsList();
+      }
+      if (tab === 'news') {
+        loadNewsList();
+      }
+      if (tab === 'obec') {
+        loadObecList();
+      }
+    });
   }, [tab]);
 
 
@@ -905,12 +907,6 @@ export default function AVPage() {
           .eq('id', uploadModalTask.id);
       }
 
-      const STATUS_LABELS = {
-        backlog: 'คิดคอนเทนต์',
-        designing: 'กำลังทำกราฟิก',
-        wait_pr: 'รอ PR ใส่แคปชั่น',
-        done: 'เสร็จ/โพสต์แล้ว'
-      };
       const embedTitle = `🎥 อัปเดตความคืบหน้างานโสตทัศนูปกรณ์`;
       const embedDesc = `งาน **${uploadModalTask.title}** ได้อัปโหลดรูปกราฟิกและส่งให้ PR เรียบร้อยแล้ว`;
       const fields = [
@@ -1368,6 +1364,9 @@ export default function AVPage() {
         </div>
         
         <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
+          <a href="#/submit-news" className="btn btn-primary" style={{ background: '#eab308', color: '#1e1033', border: 'none', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            ✍️ ส่งข่าวประชาสัมพันธ์
+          </a>
           <button className="btn btn-gray" onClick={exportMonthTasksPNG} style={{ display:'inline-flex', alignItems:'center', gap:8, fontSize:13, borderRadius: 10 }}>
             <Camera size={16}/> <span>📸 สรุปคิวงานเดือนนี้ (PNG)</span>
           </button>

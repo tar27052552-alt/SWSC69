@@ -2,7 +2,7 @@ import { acceptUploadFile } from '../lib/uploadLimits';
 import { canManageDepartment } from '../lib/councilPermissions';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Plus, X, Save, Search, FileText, Upload, Download, Loader, AlertTriangle, RotateCw, ShieldCheck } from 'lucide-react';
+import { Plus, X, Save, Search, Upload, Download, Loader, AlertTriangle, RotateCw, ShieldCheck } from 'lucide-react';
 import { readSheet, writeSheet, updateSheet, uploadFileToDrive, deleteSheet } from '../lib/googleDriveUpload';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 import { supabase } from '../supabaseClient';
@@ -19,7 +19,7 @@ const PROJECT_STATUS = {
 };
 
 export default function AcademicPage() {
-  const { isAdmin, user } = useAuth();
+  const { user } = useAuth();
   const canManage = canManageDepartment(user, 3);
   const [projects, setProjects] = useState([]);
   const [docs, setDocs] = useState([]);
@@ -106,7 +106,9 @@ export default function AcademicPage() {
   };
 
   useEffect(() => {
-    loadAcademicData();
+    Promise.resolve().then(() => {
+      loadAcademicData();
+    });
   }, []);
 
   const filtered = projects.filter(p => 
@@ -555,7 +557,6 @@ export default function AcademicPage() {
 
             const docsByProject = {};
             const generalDocs = [];
-            const certDocs = [];
             const templateDocs = [];
             
             docs.forEach(d => {

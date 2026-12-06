@@ -1,5 +1,3 @@
-import PushSubscriptionControl from './PushSubscriptionControl';
-import NotificationDeliveryStatus from './NotificationDeliveryStatus';
 import { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -14,44 +12,65 @@ import PWAPrompt from './PWAPrompt';
 import { resolveEffectiveSubstitute } from '../lib/dutyHelper';
 
 const NAV = [
-  { section: 'ทั่วไป', items: [
+  { section: 'หน้าหลัก & งานของฉัน', items: [
     { to: '/dashboard', icon: LayoutDashboard, label: 'หน้าหลัก' },
     { to: '/checkin',   icon: MapPin,          label: 'เช็คชื่อเข้า รร.' },
-    { to: '/my-attendance', icon: ClipboardList, label: 'ประวัติเช็คชื่อ' },
-    { to: '/greeting-duty', icon: HandHeart,    label: 'ส่งรายงานเวรยืนไหว้' },
-    { to: '/clean-duty',icon: Sparkles,        label: 'ส่งเวรห้องสภา' },
-    { to: '/submit-news', icon: Megaphone,     label: 'ส่งข่าวประชาสัมพันธ์' },
-    { to: '/suggestions', icon: FileText,      label: 'ข้อเสนอแนะนักเรียน' },
-    { to: '/schedules', icon: Calendar,        label: 'ตารางเวร' },
-    { to: '/calendar',  icon: Calendar,        label: 'ปฏิทินกิจกรรม' },
-    { to: '/my-fines',  icon: Banknote,        label: 'ชำระเงิน/ค่าปรับ' },
-    { to: '/profile',   icon: UserCircle,      label: 'ประวัติส่วนตัว' },
-    { to: '/settings',  icon: Settings,        label: 'ตั้งค่าทั่วไป' },
+    { to: '/duties',    icon: Sparkles,        label: 'เวรประจำวัน' },
+    { to: '/my-fines',  icon: Banknote,        label: 'ชำระเงิน / ค่าปรับ' },
+    { to: '/profile',   icon: UserCircle,      label: 'โปรไฟล์และประวัติ' },
   ]},
-  { section: 'ฝ่ายงาน', items: [
-    { to: '/finance',    icon: Banknote,  label: 'การเงินและพัสดุ',  deptId: 1 },
-    { to: '/discipline', icon: Shield,    label: 'ฝ่ายปกครอง',       deptId: 2 },
-    { to: '/academic',   icon: BookOpen,  label: 'ฝ่ายวิชาการ',      deptId: 3 },
-    { to: '/office',     icon: Building,  label: 'สนง.กรรมการ',      deptId: 4 },
-    { to: '/pr',         icon: Megaphone, label: 'ประชาสัมพันธ์',    deptId: 5 },
-    { to: '/recreation', icon: Music,     label: 'นันทนาการ',        deptId: 6 },
-    { to: '/secretary',  icon: FileText,  label: 'เลขานุการ',        deptId: 7 },
-    { to: '/facilities', icon: Warehouse, label: 'อาคารสถานที่',     deptId: 8 },
-    { to: '/av',         icon: Camera,    label: 'โสตทัศนศึกษา',    deptId: 9 },
-    { to: '/reception',  icon: HandHeart, label: 'ฝ่ายปฏิคม',       deptId: 10 },
+  { section: 'ปฏิทิน & ตารางเวร', items: [
+    { to: '/calendar',  icon: Calendar,        label: 'ปฏิทินกิจกรรม' },
+    { to: '/schedules', icon: ClipboardList,   label: 'ตารางเวรทั้งหมด' },
+  ]},
+  { section: 'ปกครอง & การเงิน', items: [
+    { to: '/discipline', icon: Shield,   label: 'ฝ่ายปกครอง',      deptId: 2 },
+    { to: '/finance',    icon: Banknote, label: 'การเงินและพัสดุ', deptId: 1 },
+  ]},
+  { section: 'งาน 8 ฝ่าย & เลขาฯ', collapsible: true, items: [
+    { to: '/office',      icon: Building,  label: 'สนง.กรรมการ',   deptId: 4 },
+    { to: '/academic',    icon: BookOpen,  label: 'ฝ่ายวิชาการ',   deptId: 3 },
+    { to: '/secretary',   icon: FileText,  label: 'เลขานุการ',     deptId: 7 },
+    { to: '/pr',          icon: Megaphone, label: 'ประชาสัมพันธ์', deptId: 5 },
+    { to: '/av',          icon: Camera,    label: 'โสตทัศนศึกษา', deptId: 9 },
+    { to: '/recreation',  icon: Music,     label: 'นันทนาการ',     deptId: 6 },
+    { to: '/facilities',  icon: Warehouse, label: 'อาคารสถานที่',  deptId: 8 },
+    { to: '/reception',   icon: HandHeart, label: 'ฝ่ายปฏิคม',     deptId: 10 },
+    { to: '/suggestions', icon: FileText,  label: 'ข้อเสนอแนะนักเรียน' },
   ]},
 ];
 
 const PAGE_TITLES = {
   '/admin-portfolios': 'จัดการผลงานรายปี',
   '/admin-recruitment': 'จัดการรับสมัครสภาฯ ปี 70',
-  '/dashboard': 'หน้าหลัก', '/checkin': 'เช็คชื่อมาโรงเรียน', '/my-attendance': 'ประวัติเช็คชื่อ', '/greeting-duty': 'ส่งรายงานเวรยืนไหว้', '/clean-duty': 'ส่งเวรห้องสภา', '/submit-news': 'ส่งข่าวประชาสัมพันธ์', '/suggestions': 'ข้อเสนอแนะนักเรียน', '/schedules': 'ตารางเวร', '/calendar': 'ปฏิทินกิจกรรม',
+  '/dashboard': 'หน้าหลัก',
+  '/checkin': 'เช็คชื่อมาโรงเรียน',
+  '/duties': 'ส่งงานเวรประจำวัน',
+  '/my-attendance': 'ประวัติเช็คชื่อ',
+  '/greeting-duty': 'ส่งรายงานเวรยืนไหว้',
+  '/clean-duty': 'ส่งเวรห้องสภา',
+  '/submit-news': 'ส่งข่าวประชาสัมพันธ์',
+  '/suggestions': 'ข้อเสนอแนะนักเรียน',
+  '/schedules': 'ตารางเวรทั้งหมด',
+  '/calendar': 'ปฏิทินกิจกรรม',
   '/my-fines': 'ชำระเงินและค่าปรับ',
-  '/profile': 'ประวัติส่วนตัว', '/settings': 'ตั้งค่าทั่วไป', '/admin': 'จัดการผู้ใช้งาน', '/admin-videos': 'จัดการวิดีโอกิจกรรม', '/admin-policies': 'จัดการนโยบายสภาฯ', '/admin-learning': 'จัดการบทเรียนพลเมือง DNA',
-  '/finance': 'ฝ่ายการเงิน', '/discipline': 'ฝ่ายปกครอง', '/academic': 'ฝ่ายวิชาการ',
-  '/office': 'สนง.กรรมการ', '/pr': 'ประชาสัมพันธ์', '/recreation': 'นันทนาการ',
-  '/secretary': 'เลขานุการ', '/facilities': 'อาคารสถานที่', '/av': 'โสตทัศนศึกษา',
-  '/reception': 'ปฏิคม',
+  '/profile': 'โปรไฟล์และประวัติของฉัน',
+  '/settings': 'ตั้งค่าทั่วไป',
+  '/admin': 'จัดการสมาชิก & พิกัด',
+  '/admin-announcements': 'จัดการประกาศหน้าเว็บ',
+  '/admin-videos': 'จัดการวิดีโอกิจกรรม',
+  '/admin-policies': 'จัดการนโยบายสภาฯ',
+  '/admin-learning': 'จัดการบทเรียนพลเมือง DNA',
+  '/finance': 'ฝ่ายการเงินและพัสดุ',
+  '/discipline': 'ฝ่ายปกครอง',
+  '/academic': 'ฝ่ายวิชาการ',
+  '/office': 'สนง.กรรมการ',
+  '/pr': 'ประชาสัมพันธ์',
+  '/recreation': 'นันทนาการ',
+  '/secretary': 'เลขานุการ',
+  '/facilities': 'อาคารสถานที่',
+  '/av': 'โสตทัศนศึกษา',
+  '/reception': 'ฝ่ายปฏิคม',
 };
 
 const NOTIF_ICONS = { fine: '💸', task: '📋', event: '🎉', meeting: '📅', announcement: '📢' };
@@ -84,6 +103,8 @@ export default function Layout({ children }) {
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [selectedNotification, setSelectedNotification] = useState(null);
+  const [toastNotif, setToastNotif] = useState(null);
+  const toastTimerRef = useRef(null);
 
   const isDeptRoute = ['/finance', '/discipline', '/academic', '/office', '/pr', '/recreation', '/secretary', '/facilities', '/av', '/reception'].includes(path);
   const [deptOpen, setDeptOpen] = useState(() => isDeptRoute || true);
@@ -94,6 +115,10 @@ export default function Layout({ children }) {
     if (!user) return;
 
     function triggerBrowserNotification(title, body, notifId) {
+      setToastNotif({ title, body, id: notifId });
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToastNotif(null), 6500);
+
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         try {
           new Notification(title, {
@@ -156,15 +181,6 @@ export default function Layout({ children }) {
           .from('schedules')
           .select('*')
           .eq('day', todayDayName);
-
-        const dutyLabels = {
-          greeting_gate1: '🙏 เวรยืนไหว้ (ประตูไหมไทย)',
-          greeting_gate2: '🙏 เวรยืนไหว้ (ประตูอำเภอ)',
-          greeting_gate3: '🙏 เวรยืนไหว้ (ประตูหน้า รร.)',
-          clean_room: '🧹 เวรทำความสะอาดห้องสภา',
-          national_flag: '🚩 เวรเชิญธงชาติ',
-          color_flag: '🎌 เวรเชิญธงสี'
-        };
 
         if (schedules) {
           schedules.forEach(sched => {
@@ -257,15 +273,6 @@ export default function Layout({ children }) {
           .from('schedules')
           .select('*')
           .eq('day', tomorrowDayName);
-
-        const dutyLabels = {
-          greeting_gate1: '🙏 เวรยืนไหว้ (ประตูไหมไทย)',
-          greeting_gate2: '🙏 เวรยืนไหว้ (ประตูอำเภอ)',
-          greeting_gate3: '🙏 เวรยืนไหว้ (ประตูหน้า รร.)',
-          clean_room: '🧹 เวรทำความสะอาดห้องสภา',
-          national_flag: '🚩 เวรเชิญธงชาติ',
-          color_flag: '🎌 เวรเชิญธงสี'
-        };
 
         if (schedules) {
           schedules.forEach(sched => {
@@ -429,82 +436,82 @@ export default function Layout({ children }) {
         {/* Nav */}
         <nav className="sidebar-nav">
           {NAV.map(sec => {
-            const isDeptSection = sec.section === 'ฝ่ายงาน';
-            const isOpen = isDeptSection ? deptOpen : true;
+            const isCollapsible = Boolean(sec.collapsible);
+            const isOpen = isCollapsible ? deptOpen : true;
+            const visibleItems = sec.items.filter(item => {
+              const isSecretaryOrAcademic = item.to === '/secretary' || item.to === '/academic';
+              if (item.deptId && !isAdmin && !isPresident && user?.deptId !== item.deptId && !isSecretaryOrAcademic) return false;
+              if (item.to === '/my-fines' && user?.role === 'admin') return false;
+              return true;
+            });
+            if (visibleItems.length === 0) return null;
             return (
               <div key={sec.section}>
-                <div 
+                <div
                   className="nav-section"
-                  onClick={isDeptSection ? () => setDeptOpen(prev => !prev) : undefined}
-                  style={isDeptSection ? { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none' } : undefined}
+                  onClick={isCollapsible ? () => setDeptOpen(prev => !prev) : undefined}
+                  style={isCollapsible ? { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none' } : undefined}
                 >
                   <span>{sec.section}</span>
-                  {isDeptSection && (
-                    <ChevronDown 
-                      size={13} 
-                      style={{ 
-                        transform: deptOpen ? 'rotate(180deg)' : 'rotate(0deg)', 
+                  {isCollapsible && (
+                    <ChevronDown
+                      size={13}
+                      style={{
+                        transform: deptOpen ? 'rotate(180deg)' : 'rotate(0deg)',
                         transition: 'transform 0.2s ease',
-                        opacity: 0.7 
-                      }} 
+                        opacity: 0.7
+                      }}
                     />
                   )}
                 </div>
-                {isOpen && sec.items.map(item => {
-                  const isSecretaryOrAcademic = item.to === '/secretary' || item.to === '/academic';
-                  if (item.deptId && !isAdmin && !isPresident && user?.deptId !== item.deptId && !isSecretaryOrAcademic) return null;
-                  if (item.to === '/my-fines' && user?.role === 'admin') return null;
-                  return (
-                    <NavLink key={item.to} to={item.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                      <item.icon size={15} />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  );
-                })}
+                {isOpen && visibleItems.map(item => (
+                  <NavLink key={item.to} to={item.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                    <item.icon size={15} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
               </div>
             );
           })}
 
-          {isAdmin && (
-            <div>
-              <div className="nav-section">ผู้ดูแลระบบ</div>
-              <NavLink to="/admin" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <Shield size={15} />
-                <span>จัดการผู้ใช้งาน</span>
-              </NavLink>
-              <NavLink to="/admin-announcements" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <Megaphone size={15} />
-                <span>จัดการประกาศหน้าเว็บ</span>
-              </NavLink>
-              <NavLink to="/admin-videos" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <Camera size={15} />
-                <span>จัดการวิดีโอกิจกรรม</span>
-              </NavLink>
-              <NavLink to="/admin-policies" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <Target size={15} />
-                <span>จัดการนโยบายสภาฯ</span>
-              </NavLink>
-              <NavLink to="/admin-learning" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <BookOpen size={15} />
-                <span>จัดการบทเรียนพลเมือง DNA</span>
-              </NavLink>
-              <NavLink to="/admin-portfolios" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <Target size={15} /><span>จัดการผลงานรายปี</span>
-              </NavLink>
+          <div>
+            <div className="nav-section">ผู้ดูแลระบบ & เว็บไซต์</div>
+            {isAdmin && (
+              <>
+                <NavLink to="/admin" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <Shield size={15} />
+                  <span>จัดการสมาชิก & พิกัด</span>
+                </NavLink>
+                <NavLink to="/admin-announcements" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <Megaphone size={15} />
+                  <span>จัดการประกาศหน้าเว็บ</span>
+                </NavLink>
+                <NavLink to="/admin-videos" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <Camera size={15} />
+                  <span>จัดการวิดีโอกิจกรรม</span>
+                </NavLink>
+                <NavLink to="/admin-policies" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <Target size={15} />
+                  <span>จัดการนโยบายสภาฯ</span>
+                </NavLink>
+                <NavLink to="/admin-learning" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <BookOpen size={15} />
+                  <span>จัดการบทเรียนพลเมือง DNA</span>
+                </NavLink>
+                <NavLink to="/admin-portfolios" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+                  <Target size={15} /><span>จัดการผลงานรายปี</span>
+                </NavLink>
+              </>
+            )}
+            {(isAdmin || isPresident || Number(user?.deptId) === 3) && (
               <NavLink to="/admin-recruitment" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
                 <ClipboardList size={15} /><span>รับสมัครสภาฯ ปี 70</span>
               </NavLink>
-            </div>
-          )}
-
-          {!isAdmin && (isPresident || Number(user?.deptId) === 3) && (
-            <div>
-              <div className="nav-section">ฝ่ายวิชาการ & รับสมัคร</div>
-              <NavLink to="/admin-recruitment" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <ClipboardList size={15} /><span>รับสมัครสภาฯ ปี 70</span>
-              </NavLink>
-            </div>
-          )}
+            )}
+            <NavLink to="/settings" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+              <Settings size={15} /><span>ตั้งค่าทั่วไป</span>
+            </NavLink>
+          </div>
         </nav>
 
         {/* Logout */}
@@ -567,7 +574,18 @@ export default function Layout({ children }) {
                       <span style={{ fontWeight:700, fontSize:15 }}>🔔 การแจ้งเตือน</span>
                       {unread > 0 && <button onClick={markAllRead} style={{ background:'none', border:'none', color:'var(--primary)', fontSize:13, fontWeight:600, cursor:'pointer' }}>อ่านทั้งหมด</button>}
                     </div>
-                    <PushSubscriptionControl userId={user.id} />
+                    {typeof window !== 'undefined' && 'Notification' in window && Notification.permission !== 'granted' && (
+                      <div style={{ padding: '10px 16px', background: '#faf5ff', borderBottom: '1px solid #ede9fe', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 12, color: '#5b21b6' }}>เปิดแจ้งเตือนเบราว์เซอร์เพื่อไม่พลาดประกาศ</span>
+                        <button
+                          type="button"
+                          onClick={() => { Notification.requestPermission().catch(() => {}); }}
+                          style={{ background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 8, padding: '5px 10px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                        >
+                          เปิดแจ้งเตือน
+                        </button>
+                      </div>
+                    )}
                     <div className="notif-body">
                       {notifs.length === 0 ? (
                         <div style={{ padding:32, textAlign:'center', color:'#9e9e9e', fontSize:14 }}>ไม่มีการแจ้งเตือน</div>
@@ -657,9 +675,80 @@ export default function Layout({ children }) {
         </header>
 
         <main className="main-content">
-          <NotificationDeliveryStatus userId={user?.id} />{children}
+          {children}
         </main>
       </div>
+
+      {/* ── Mobile Bottom Navigation Bar ── */}
+      <nav className="mobile-bottom-nav" aria-label="เมนูลัดมือถือ">
+        <NavLink to="/dashboard" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
+          <LayoutDashboard size={18} />
+          <span>หน้าหลัก</span>
+        </NavLink>
+        <NavLink to="/checkin" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
+          <MapPin size={18} />
+          <span>เช็คชื่อ</span>
+        </NavLink>
+        <NavLink to="/duties" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
+          <Sparkles size={18} />
+          <span>เวร</span>
+        </NavLink>
+        <NavLink to="/calendar" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
+          <Calendar size={18} />
+          <span>ปฏิทิน</span>
+        </NavLink>
+        <button
+          type="button"
+          className={`mobile-bottom-nav-item${showSidebar ? ' active' : ''}`}
+          onClick={() => setShowSidebar(prev => !prev)}
+        >
+          <Menu size={18} />
+          <span>เมนู</span>
+        </button>
+      </nav>
+
+      {/* In-App Toast Notification (always visible even without browser push permission) */}
+      {toastNotif && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            top: 72,
+            right: 18,
+            zIndex: 10000,
+            maxWidth: 360,
+            width: 'calc(100vw - 36px)',
+            background: '#ffffff',
+            border: '1px solid var(--border, #e9e2f4)',
+            borderLeft: '4px solid var(--primary, #6d28d9)',
+            borderRadius: 14,
+            boxShadow: '0 12px 32px rgba(46, 16, 101, 0.18)',
+            padding: '13px 15px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 10,
+            cursor: 'pointer'
+          }}
+          onClick={() => {
+            setSelectedNotification({ type: 'announcement', message: toastNotif.body, created_at: new Date().toISOString() });
+            setToastNotif(null);
+          }}
+        >
+          <span style={{ fontSize: 18, lineHeight: 1.2 }}>🔔</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--primary-dark, #4c1d95)', marginBottom: 2 }}>{toastNotif.title}</div>
+            <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{toastNotif.body}</div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setToastNotif(null); }}
+            style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', padding: 2 }}
+            aria-label="ปิดการแจ้งเตือน"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {/* Selected Notification View Modal */}
       {selectedNotification && (

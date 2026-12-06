@@ -2,20 +2,18 @@ import { acceptUploadFile } from '../lib/uploadLimits';
 import { canManageDepartment } from '../lib/councilPermissions';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Plus, X, Save, FileText, Download, ChevronDown, ChevronUp, Upload, Loader } from 'lucide-react';
+import { X, Save, Download, Upload, Loader } from 'lucide-react';
 import { readSheet, writeSheet, updateSheet, uploadFileToDrive, deleteSheet } from '../lib/googleDriveUpload';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 import { supabase } from '../supabaseClient';
 import CollapsibleSection from '../components/CollapsibleSection';
 
 export default function SecretaryPage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
   const canManage = canManageDepartment(user, 7);
   const [meetings, setMeetings] = useState([]);
   const [docs, setDocs] = useState([]);
   const [usersList, setUsersList] = useState([]);
-  const [tab, setTab] = useState('meetings');
-  const [expanded, setExpanded] = useState(null);
   
   // Loading states
   const [loadingData, setLoadingData] = useState(true);
@@ -77,7 +75,9 @@ export default function SecretaryPage() {
   };
 
   useEffect(() => {
-    loadSecData();
+    Promise.resolve().then(() => {
+      loadSecData();
+    });
   }, []);
 
   const handleMeetingFileChange = (e) => {
@@ -249,22 +249,6 @@ export default function SecretaryPage() {
       setUploadingDoc(false);
     }
   };
-  const handleDeleteMeeting = async (id) => {
-    if (!window.confirm('คุณแน่ใจหรือไม่ที่จะลบวาระการประชุมนี้?')) return;
-    try {
-      const res = await deleteSheet('Secretary_Meetings', id);
-      if (res && res.deleted) {
-        setMeetings(prev => prev.filter(m => m.id !== id));
-        alert('ลบข้อมูลสำเร็จ');
-      } else {
-        alert('ไม่สามารถลบข้อมูลได้: ' + (res?.message || 'Unknown error'));
-      }
-    } catch (err) {
-      console.error(err);
-      alert('เกิดข้อผิดพลาด: ' + err.message);
-    }
-  };
-
   const handleDeleteDoc = async (id) => {
     if (!window.confirm('คุณแน่ใจหรือไม่ที่จะลบเอกสารนี้?')) return;
     try {
@@ -279,66 +263,6 @@ export default function SecretaryPage() {
       console.error(err);
       alert('เกิดข้อผิดพลาด: ' + err.message);
     }
-  };
-
-  const formatDateForInput = (dateVal) => {
-    if (!dateVal) return '';
-    try {
-      const d = new Date(dateVal);
-      if (!isNaN(d.getTime())) {
-        const year = d.getFullYear();
-        const month = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
-      }
-    } catch {
-      // Fall through to the string-based date parsing fallback below.
-    }
-    if (typeof dateVal === 'string') {
-      const match = dateVal.match(/^(\d{4}-\d{2}-\d{2})/);
-      if (match) return match[1];
-    }
-    return '';
-  };
-
-  const openEditMeetingModal = (meeting, defaultStatus = null) => {
-    const resVal = meeting.resolutions;
-    const isUrl = typeof resVal === 'string' && resVal.startsWith('http');
-    const isUrlArray = Array.isArray(resVal) && resVal.length === 1 && typeof resVal[0] === 'string' && resVal[0].startsWith('http');
-    const existingUrl = isUrl ? resVal : (isUrlArray ? resVal[0] : '');
-
-    const resArr = Array.isArray(meeting.resolutions) ? meeting.resolutions : [];
-    const resolutionsStr = existingUrl ? '' : resArr.join('\n');
-
-    const attendeesArr = Array.isArray(meeting.attendees) ? meeting.attendees : [];
-    const absentArr = Array.isArray(meeting.absent) ? meeting.absent : [];
-
-    let initialAttendees = [...attendeesArr];
-    let initialAbsent = [...absentArr];
-    if (attendeesArr.length === 0 && absentArr.length === 0) {
-      initialAttendees = usersList
-        .filter(u => u.nickname !== 'แอดมิน')
-        .map(u => u.nickname);
-      initialAbsent = [];
-    }
-
-    setEditForm({
-      id: meeting.id,
-      title: meeting.title || '',
-      date: formatDateForInput(meeting.date),
-      time: (meeting.time || '').replace(' น.', '').trim(),
-      location: meeting.location || '',
-      status: defaultStatus || meeting.status || 'upcoming',
-      originalStatus: meeting.status || 'upcoming',
-      resolutions: resolutionsStr,
-      existingResolutionsUrl: existingUrl,
-      attendees: initialAttendees,
-      absent: initialAbsent,
-      file: null,
-      fileName: '',
-      fileBase64: ''
-    });
-    setEditMeetingModal(true);
   };
 
   const handleEditFileChange = (e) => {

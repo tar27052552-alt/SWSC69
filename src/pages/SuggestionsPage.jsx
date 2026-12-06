@@ -27,7 +27,9 @@ export default function SuggestionsPage() {
   };
 
   useEffect(() => {
-    loadSuggestions();
+    Promise.resolve().then(() => {
+      loadSuggestions();
+    });
 
     const channel = supabase
       .channel('suggestions-realtime')

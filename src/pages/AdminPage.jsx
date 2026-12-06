@@ -1,14 +1,16 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { DEPARTMENTS, ROLES } from '../data/mockData';
 import { useAuth } from '../context/AuthContext';
 import { 
   Search, Plus, Edit2, Trash2, X, Save, Shield,
   ShieldAlert, Camera, Users, Award, RefreshCw,
-  CheckCircle2, Lock, UserX, AlertTriangle, KeyRound, Megaphone, Target
+  CheckCircle2, Lock, UserX, AlertTriangle, KeyRound, Megaphone, Target, MapPin
 } from 'lucide-react';
 import { supabaseSelect } from '../lib/supabaseRest';
 import { supabase } from '../supabaseClient';
+import { PageHeader, TabBar } from '../components/ui/CouncilUI';
+import AdminGpsSettings from '../components/AdminGpsSettings';
 
 const ROLE_LABELS = { admin: 'ผู้ดูแลระบบ', president: 'ประธานสภาฯ', dept_head: 'หัวหน้าฝ่าย', member: 'สมาชิก' };
 const ROLE_BADGE  = { admin: 'badge-purple', president: 'badge-purple', dept_head: 'badge-blue', member: 'badge-green' };
@@ -20,6 +22,8 @@ const initForm = { name:'', nickname:'', studentId:'', phone:'', password:'', ro
 
 export default function AdminPage() {
   const { isAdmin, user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [adminTab, setAdminTab] = useState(searchParams.get('tab') === 'gps' ? 'gps' : 'users');
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -28,7 +32,6 @@ export default function AdminPage() {
   const [filterRole, setFilterRole] = useState('all');
   const [modal, setModal] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [delUser, setDelUser] = useState(null);
   const [form, setForm] = useState(initForm);
 
   const loadUsers = async () => {
@@ -64,9 +67,10 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (isAdmin) {
-      loadUsers();
+      Promise.resolve().then(() => {
+        loadUsers();
+      });
     }
-
   }, [isAdmin]);
 
   const filteredUsers = useMemo(() => {
@@ -203,44 +207,52 @@ export default function AdminPage() {
       </div>
 
       {/* ── PAGE HEADER ── */}
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
-        <div>
-          <div className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{
-              width: 40, height: 40, borderRadius: 12,
-              background: 'linear-gradient(135deg, var(--primary), var(--accent))',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#fff', boxShadow: 'var(--shadow-primary)'
-            }}>
-              <Shield size={22} />
-            </div>
-            <span>ระบบจัดการผู้ใช้งาน & สิทธิ์สมาชิก</span>
-          </div>
-          <div className="page-subtitle">
-            บริหารจัดการข้อมูลสมาชิก กำหนดบทบาทสิทธิ์ (Role) สลับเข้าใช้งาน และจัดการสถานะผู้ใช้งาน
-          </div>
-        </div>
+      <PageHeader
+        icon={Shield}
+        eyebrow="SWSC ADMIN CONTROL"
+        title="จัดการสมาชิก สิทธิ์ & พิกัดโรงเรียน"
+        subtitle="บริหารจัดการข้อมูลสมาชิก กำหนดบทบาทสิทธิ์ (Role) และตั้งค่าพิกัด GPS สำหรับเช็คชื่อ"
+        actions={
+          adminTab === 'users' && (
+            <>
+              <button
+                onClick={handleCleanupOrphanedData}
+                className="btn btn-warning"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                title="ตรวจประวัติโดยไม่ลบข้อมูล"
+              >
+                <Trash2 size={16} />
+                <span>ตรวจประวัติที่ไม่มีสมาชิก</span>
+              </button>
+              <button
+                onClick={openAdd}
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: '#eab308', color: '#1e1033', border: 'none' }}
+              >
+                <Plus size={18} />
+                <span>เพิ่มสมาชิกใหม่</span>
+              </button>
+            </>
+          )
+        }
+      />
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button
-            onClick={handleCleanupOrphanedData}
-            className="btn btn-warning"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-            title="ตรวจประวัติโดยไม่ลบข้อมูล"
-          >
-            <Trash2 size={16} />
-            <span>ตรวจประวัติที่ไม่มีสมาชิก</span>
-          </button>
-          <button
-            onClick={openAdd}
-            className="btn btn-primary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-          >
-            <Plus size={18} />
-            <span>เพิ่มสมาชิกใหม่</span>
-          </button>
-        </div>
-      </div>
+      <TabBar
+        tabs={[
+          { id: 'users', label: 'รายชื่อสมาชิก & สิทธิ์', icon: Users, badge: stats.total },
+          { id: 'gps', label: 'พิกัด GPS & รัศมีโรงเรียน', icon: MapPin },
+        ]}
+        active={adminTab}
+        onChange={(id) => {
+          setAdminTab(id);
+          setSearchParams(id === 'gps' ? { tab: 'gps' } : {}, { replace: true });
+        }}
+      />
+
+      {adminTab === 'gps' && <AdminGpsSettings />}
+
+      {adminTab === 'users' && (
+      <>
 
       {dbError && (
         <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: '14px 18px', borderRadius: 'var(--radius-lg)', marginBottom: 20, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -659,6 +671,8 @@ export default function AdminPage() {
             </form>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

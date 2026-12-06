@@ -4,7 +4,7 @@ import { canManageDepartment } from '../lib/councilPermissions';
 import { useState, useEffect } from 'react';
 import { DEPARTMENTS } from '../data/mockData';
 import { useAuth } from '../context/AuthContext';
-import { Plus, Search, X, Save, AlertTriangle, Edit2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, X, Save, AlertTriangle, Edit2 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { uploadFileToDrive, transformGoogleDriveUrl } from '../lib/googleDriveUpload';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
@@ -39,14 +39,9 @@ const FINE_AMOUNTS = {
 const MOCK_FINES = [];
 
 export default function DisciplinePage() {
-  const { user, isDeptHead, isAdmin, checkInState, cleanDutyState, greetingDutyState } = useAuth();
+  const { user, checkInState, cleanDutyState, greetingDutyState } = useAuth();
   const canManage = canManageDepartment(user, 2);
   const [activeTab, setActiveTab] = useState('list');
-  const [collapsedSections, setCollapsedSections] = useState({});
-
-  const toggleSection = (key) => {
-    setCollapsedSections(prev => ({ ...prev, [key]: !prev[key] }));
-  };
   const [fines, setFines] = useState(MOCK_FINES);
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
@@ -202,11 +197,6 @@ export default function DisciplinePage() {
           // Greeting duty members for this day
           const greetingForDay = greetingScheds.find(s => s.day === dayName);
           const greetingData = greetingForDay?.data || {};
-          const greetingMembers = [
-            ...(greetingData.gate1 || []),
-            ...(greetingData.gate2 || []),
-            ...(greetingData.gate3 || [])
-          ].filter(n => n && n !== '–');
 
           for (const u of users) {
             if (!participantUserIds.includes(String(u.id))) continue;
@@ -348,7 +338,9 @@ export default function DisciplinePage() {
     const scheduled = getScheduledNicknames(swapForm.date, swapForm.dutyType);
     if (scheduled.length > 0) {
       if (!scheduled.includes(swapForm.originalNickname)) {
-        setSwapForm(p => ({ ...p, originalNickname: scheduled[0] }));
+        Promise.resolve().then(() => {
+          setSwapForm(p => ({ ...p, originalNickname: scheduled[0] }));
+        });
       }
     }
   }, [swapForm.date, swapForm.dutyType, showSwapCreateModal, rawSchedules]);
@@ -398,12 +390,16 @@ export default function DisciplinePage() {
 
   useEffect(() => {
     if (users.length > 0) {
-      loadConflictsData();
+      Promise.resolve().then(() => {
+        loadConflictsData();
+      });
     }
   }, [users]);
 
   useEffect(() => {
-    loadFines();
+    Promise.resolve().then(() => {
+      loadFines();
+    });
 
     const interval = setInterval(() => {
       if (document.hidden) return;
@@ -789,10 +785,12 @@ export default function DisciplinePage() {
   };
 
   useEffect(() => {
-    loadAttendance();
-    loadCleanChecks();
-    loadGreetingChecks();
-    loadExemptionsAndSwaps();
+    Promise.resolve().then(() => {
+      loadAttendance();
+      loadCleanChecks();
+      loadGreetingChecks();
+      loadExemptionsAndSwaps();
+    });
 
     const interval = setInterval(() => {
       if (document.hidden) return;

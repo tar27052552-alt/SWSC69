@@ -7,7 +7,7 @@ import { uploadFileToDrive, transformGoogleDriveUrl } from '../lib/googleDriveUp
 import { 
   Megaphone, Save, Trash2, Edit2, X, Plus, ArrowUp, ArrowDown, 
   Search, RefreshCw, Eye, EyeOff, Sparkles, Image as ImageIcon,
-  CheckCircle2, Link as LinkIcon, Calendar, Layers, Shield, Camera, Target
+  Link as LinkIcon, Calendar, Layers, Shield, Camera, Target
 } from 'lucide-react';
 
 export default function AnnouncementsPage() {
@@ -46,7 +46,9 @@ export default function AnnouncementsPage() {
   };
 
   useEffect(() => {
-    loadAnnouncements();
+    Promise.resolve().then(() => {
+      loadAnnouncements();
+    });
   }, []);
 
   const toBase64 = (file) => new Promise((resolve, reject) => {

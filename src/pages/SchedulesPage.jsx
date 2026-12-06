@@ -493,13 +493,19 @@ export default function SchedulesPage() {
       if (myDuties.length > 0) {
         // If current duty_type is not in my duties, auto-select the first one
         if (!myDuties.includes(newSwap.duty_type)) {
-          setNewSwap(prev => ({ ...prev, duty_type: myDuties[0], original_nickname: myNickname }));
+          Promise.resolve().then(() => {
+            setNewSwap(prev => ({ ...prev, duty_type: myDuties[0], original_nickname: myNickname }));
+          });
         } else {
-          setNewSwap(prev => ({ ...prev, original_nickname: myNickname }));
+          Promise.resolve().then(() => {
+            setNewSwap(prev => ({ ...prev, original_nickname: myNickname }));
+          });
         }
       } else {
         // No duties: keep nickname but don't force duty_type change
-        setNewSwap(prev => ({ ...prev, original_nickname: myNickname }));
+        Promise.resolve().then(() => {
+          setNewSwap(prev => ({ ...prev, original_nickname: myNickname }));
+        });
       }
     } else {
       // Admin/Discipline: auto-fill original_nickname with scheduled person for selected date + duty_type
@@ -522,34 +528,14 @@ export default function SchedulesPage() {
       if (cleanScheduled.length > 0) {
         // Only override if the current selection is empty or not in the scheduled list
         if (!cleanScheduled.includes(newSwap.original_nickname)) {
-          setNewSwap(prev => ({ ...prev, original_nickname: cleanScheduled[0] }));
+          Promise.resolve().then(() => {
+            setNewSwap(prev => ({ ...prev, original_nickname: cleanScheduled[0] }));
+          });
         }
       }
     }
   }, [newSwap.date, newSwap.duty_type]);
 
-
-  const handleOpenSwapModal = () => {
-    let defaultOriginal = '';
-    if (!isAdmin && !isDiscipline) {
-      defaultOriginal = user?.nickname || '';
-    }
-
-    let defaultDutyType = 'greeting_gate1';
-    if (tab === 'clean_room') defaultDutyType = 'clean_room';
-    else if (tab === 'national_flag') defaultDutyType = 'national_flag';
-    else if (tab === 'color_flag') defaultDutyType = 'color_flag';
-    else if (tab === 'greeting') defaultDutyType = 'greeting_gate1';
-
-    const todayTh = getThaiTodayStr();
-    setNewSwap({
-      date: todayTh,
-      duty_type: defaultDutyType,
-      original_nickname: defaultOriginal,
-      substitute_nickname: ''
-    });
-    setShowSwapModal(true);
-  };
 
   const handleCreateSwap = async (e) => {
     e.preventDefault();
@@ -617,22 +603,6 @@ export default function SchedulesPage() {
       alert('เกิดข้อผิดพลาด: ' + err.message);
     } finally {
       setSubmittingSwap(false);
-    }
-  };
-
-  const handleDeleteSwap = async (swapId) => {
-    if (!window.confirm('คุณต้องการยกเลิกการสลับเวรนี้ใช่หรือไม่?')) return;
-    try {
-      const { error } = await supabase
-        .from('duty_swaps')
-        .delete()
-        .eq('id', swapId);
-      if (error) throw error;
-      alert('ยกเลิกการสลับเวรเรียบร้อยแล้ว');
-      setSwaps(prev => prev.filter(s => s.id !== swapId));
-    } catch (e) {
-      console.error('Error deleting swap:', e);
-      alert('ไม่สามารถยกเลิกได้: ' + e.message);
     }
   };
 

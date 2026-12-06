@@ -2,10 +2,10 @@ import '../components/eventAttendance.css';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { NavLink } from 'react-router-dom';
-import { Camera, MapPin, X, CheckCircle, AlertTriangle, Sparkles, HandHeart } from 'lucide-react';
+import { MapPin, X, CheckCircle, AlertTriangle, Sparkles, HandHeart } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
-import { DUTY_LABELS, getThaiTodayStr, resolveEffectiveSubstitute } from '../lib/dutyHelper';
+import { getThaiTodayStr, resolveEffectiveSubstitute } from '../lib/dutyHelper';
 
 const TYPE_LABEL = { meeting: 'ประชุม', event: 'กิจกรรม', deadline: 'กำหนดส่ง' };
 const TYPE_BADGE = { meeting: 'badge-purple', event: 'badge-green', deadline: 'badge-yellow' };
@@ -77,17 +77,17 @@ export default function Dashboard() {
   const [deptsCount, setDeptsCount] = useState(0);
   const [cleanSchedules, setCleanSchedules] = useState([]);
   const [greetingSchedules, setGreetingSchedules] = useState([]);
-  const [startDate, setStartDate] = useState('');
+  const [, setStartDate] = useState('');
   const [cleanDutyStartDate, setCleanDutyStartDate] = useState('');
   const [greetingDutyStartDate, setGreetingDutyStartDate] = useState('');
   const [checkInActive, setCheckInActive] = useState(true);
   const [greetingActive, setGreetingActive] = useState(true);
   const [cleanActive, setCleanActive] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [eventParticipants, setEventParticipants] = useState([]);
+  const [, setLoading] = useState(true);
+  const [, setEventParticipants] = useState([]);
   const [dutySwaps, setDutySwaps] = useState([]);
   const [usersList, setUsersList] = useState([]);
-  const [conflicts, setConflicts] = useState([]);
+  const [, setConflicts] = useState([]);
   const [conflictModal, setConflictModal] = useState(null);
   const [selectedSub, setSelectedSub] = useState('');
   const [disabledDates, setDisabledDates] = useState([]);
@@ -267,7 +267,7 @@ export default function Dashboard() {
               paid: false
             };
 
-            const { data: insertedData, error: insertError } = await supabase
+            const { error: insertError } = await supabase
               .from('discipline_fines')
               .insert([fineRecord])
               .select();
@@ -417,7 +417,7 @@ export default function Dashboard() {
               paid: false
             };
 
-            const { data: insertedData, error: insertError } = await supabase
+            const { error: insertError } = await supabase
               .from('discipline_fines')
               .insert([fineRecord])
               .select();
@@ -538,7 +538,7 @@ export default function Dashboard() {
                 ? JSON.parse(substituteDatesRow.value)
                 : (substituteDatesRow.value || []);
               setSubstituteDates(Array.isArray(parsed) ? parsed : []);
-            } catch (e) { setSubstituteDates([]); }
+            } catch { setSubstituteDates([]); }
           }
           const historyRow = settingsData.find(d => d.key === 'schedules_history');
           if (historyRow?.value) {

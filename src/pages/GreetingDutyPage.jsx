@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { CheckCircle, AlertTriangle, Sparkles, HandHeart } from 'lucide-react';
+import { CheckCircle, AlertTriangle, HandHeart } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import CameraCapture from '../components/CameraCapture';
@@ -16,7 +16,7 @@ export default function GreetingDutyPage() {
   const [greetingActive, setGreetingActive] = useState(true);
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [loadingDuty, setLoadingDuty] = useState(true);
-  const [hasDutyToday, setHasDutyToday] = useState(false);
+  const [, setHasDutyToday] = useState(false);
   const [isMyDutyToday, setIsMyDutyToday] = useState(false);
   const [assignedGate, setAssignedGate] = useState('');
   const [assignedGateLabel, setAssignedGateLabel] = useState('');

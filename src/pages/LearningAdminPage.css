@@ -2,29 +2,29 @@
 .learning-admin button, .learning-admin input, .learning-admin textarea, .learning-admin select { font: inherit; }
 .learning-admin button { cursor: pointer; }
 .learning-admin button:disabled { cursor: not-allowed; opacity: .5; }
-.learning-admin-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 22px 24px; background: linear-gradient(135deg, #2e1065 0%, #5b21b6 100%); color: #fff; border-radius: var(--radius-lg); border-top: 2px solid var(--gold); box-shadow: var(--shadow-md); }
-.learning-admin-head span { color: #fde68a; font-weight: 700; }
+.learning-admin-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 22px 24px; background: linear-gradient(135deg, var(--purple-900, #1e0a2e) 0%, var(--purple-700, #4a1270) 55%, var(--purple-600, #6b21a8) 100%); color: #fff; border-radius: var(--radius-lg); border-top: 3px solid var(--gold-400, #fbbf24); box-shadow: var(--shadow-md); }
+.learning-admin-head span { color: var(--gold-300, #fcd34d); font-weight: 700; }
 .learning-admin-head h1 { margin: 3px 0; font-size: 24px; font-weight: 800; }
 .learning-admin-head p { margin: 0; color: #e9d5ff; font-size: 13.5px; }
 .learning-admin-state { display: grid; gap: 3px; min-width: 170px; padding: 12px 16px; background: #ffffff1c; border-radius: 12px; }
 .learning-admin-state small { color: #e1dbf3; }
-.learning-admin-notice { margin: 16px 0; padding: 11px 15px; border-radius: 10px; background: #fff5d9; color: #6c5115; }
+.learning-admin-notice { margin: 16px 0; padding: 11px 15px; border-radius: 10px; background: #fffbeb; color: #92400e; border: 1px solid var(--gold-300, #fcd34d); }
 .learning-admin-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 22px; margin-top: 22px; }
 .learning-admin-layout-wide { grid-template-columns: minmax(0, 1fr); }
 .learning-admin-subjects { display: grid; align-content: start; gap: 8px; }
 .learning-admin-subjects button { display: grid; gap: 4px; text-align: left; padding: 14px; border: 1px solid #e3dff0; border-radius: 12px; background: #fff; color: #292249; }
-.learning-admin-subjects button.active { border-color: #6f4bdd; box-shadow: 0 0 0 2px #6f4bdd28; }
-.learning-admin-subjects span { color: #6945b8; font-size: 13px; font-weight: 700; }
+.learning-admin-subjects button.active { border-color: var(--purple-600, #6b21a8); box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.18); background: linear-gradient(135deg, #faf5ff 0%, #fffbeb 100%); }
+.learning-admin-subjects span { color: var(--purple-600, #6b21a8); font-size: 13px; font-weight: 700; }
 .learning-admin-subjects strong { line-height: 1.35; }
 .learning-admin-subjects small { color: #676275; }
 .learning-admin-main { min-width: 0; padding: 24px; background: #fff; border: 1px solid #e5e1ed; border-radius: 18px; }
 .learning-admin-tabs { display: flex; flex-wrap: wrap; gap: 7px; padding-bottom: 15px; border-bottom: 1px solid #e8e3f0; margin-bottom: 20px; }
-.learning-admin-tabs button { border: 0; border-radius: 9px; padding: 9px 13px; background: #f2eff9; color: #3c3165; }
-.learning-admin-tabs button.active { background: #6241d6; color: #fff; }
+.learning-admin-tabs button { border: 0; border-radius: 9px; padding: 9px 13px; background: var(--purple-100, #f3e8ff); color: var(--purple-700, #4a1270); }
+.learning-admin-tabs button.active { background: linear-gradient(135deg, var(--purple-700, #4a1270), var(--purple-600, #6b21a8)); color: #fff; }
 .learning-admin-toolbar { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-bottom: 18px; }
 .learning-admin-toolbar h2 { margin: 0; }
 .learning-admin-toolbar p { margin: 4px 0 0; color: #6d647a; }
-.learning-admin-main button:not(.learning-admin-tabs button), .learning-admin-footer button { border: 0; border-radius: 9px; padding: 9px 13px; background: #6241d6; color: #fff; }
+.learning-admin-main button:not(.learning-admin-tabs button), .learning-admin-footer button { border: 0; border-radius: 9px; padding: 9px 13px; background: linear-gradient(135deg, var(--purple-700, #4a1270), var(--purple-500, #9333ea)); color: #fff; }
 .learning-admin-field { display: grid; gap: 6px; margin: 13px 0; font-weight: 600; }
 .learning-admin input, .learning-admin textarea, .learning-admin select { width: 100%; border: 1px solid #d8d1e8; border-radius: 9px; padding: 9px 11px; background: #fff; color: #242044; }
 .learning-admin textarea { resize: vertical; }
@@ -37,7 +37,7 @@
 .learning-admin-block-tools span { flex: 1; color: #6b588f; font-weight: 700; }
 .learning-admin-block-tools button { padding: 3px 9px !important; background: #ede8f8 !important; color: #442572 !important; }
 .learning-admin-add { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
-.learning-admin-add label { border-radius: 9px; padding: 9px 13px; background: #6241d6; color: #fff; cursor: pointer; }
+.learning-admin-add label { border-radius: 9px; padding: 9px 13px; background: linear-gradient(135deg, var(--purple-700, #4a1270), var(--purple-500, #9333ea)); color: #fff; cursor: pointer; }
 .learning-admin-resource { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .learning-admin-resource span { min-width: 75px; font-size: 13px; }
 .learning-admin-resource input { min-width: 0; }
@@ -48,7 +48,7 @@
 .learning-admin-note small { color: #696173; }
 .learning-admin-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 22px; padding: 16px 20px; border-radius: 14px; background: #ece8f8; }
 .learning-admin-footer div { flex: 1; min-width: 220px; }
-.learning-admin button:focus-visible, .learning-admin input:focus-visible, .learning-admin textarea:focus-visible { outline: 3px solid #edb742; outline-offset: 2px; }
+.learning-admin button:focus-visible, .learning-admin input:focus-visible, .learning-admin textarea:focus-visible { outline: 3px solid var(--gold-400, #fbbf24); outline-offset: 2px; }
 .learning-learners-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .learning-learners-heading h2 { margin: 0; font-size: 25px; }
 .learning-learners-heading p { margin: 5px 0 0; color: #716b7f; }
