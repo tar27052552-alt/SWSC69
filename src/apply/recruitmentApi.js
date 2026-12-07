@@ -56,9 +56,15 @@ export async function callRecruitment(payload, { requireAuth = true, client = nu
 }
 
 export async function uploadRecruitmentDoc({ memberId, docType, file, expectedGpax = null }) {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  const allowed = docType === 'photo'
+    ? ['image/jpeg', 'image/png', 'image/webp']
+    : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
   if (!allowed.includes(file.type)) {
-    throw new Error('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
+    throw new Error(
+      docType === 'photo'
+        ? 'รูปถ่ายชุดนักเรียนรองรับเฉพาะไฟล์ JPG, PNG หรือ WebP เท่านั้น'
+        : 'รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น'
+    );
   }
   if (file.size > 10 * 1024 * 1024) {
     throw new Error('ขนาดไฟล์ต้องไม่เกิน 10 MB');
@@ -92,4 +98,42 @@ export async function uploadRecruitmentDoc({ memberId, docType, file, expectedGp
   }
 
   return { path, verification };
+}
+
+export async function uploadAdminRecruitmentFile({ memberId, docType, file }) {
+  const allowed = docType === 'photo'
+    ? ['image/jpeg', 'image/png', 'image/webp']
+    : ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!allowed.includes(file.type)) {
+    throw new Error(
+      docType === 'photo'
+        ? 'รูปถ่ายชุดนักเรียนรองรับเฉพาะไฟล์ JPG, PNG หรือ WebP เท่านั้น'
+        : 'รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น'
+    );
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('ขนาดไฟล์ต้องไม่เกิน 10 MB');
+  }
+
+  const { path, token } = await callRecruitment({
+    action: 'admin_get_upload_url',
+    memberId,
+    docType,
+    mimeType: file.type,
+  });
+
+  const { error } = await supabase.storage
+    .from('recruitment-docs')
+    .uploadToSignedUrl(path, token, file, { contentType: file.type });
+
+  if (error) {
+    throw new Error(error.message || 'อัปโหลดไฟล์ไม่สำเร็จ');
+  }
+
+  return callRecruitment({
+    action: 'admin_attach_member_file',
+    memberId,
+    docType,
+    path,
+  });
 }

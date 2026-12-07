@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, Award, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight,
-  Clock, Download, ExternalLink, Eye, FileText, Plus, Printer, RefreshCw,
-  RotateCcw, Save, Search, Settings, ShieldCheck, Trash2, Users, X, XCircle,
+  AlertCircle, Award, Camera, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight,
+  Clock, Download, ExternalLink, Eye, FileText, Pencil, Plus, Printer, RefreshCw,
+  RotateCcw, Save, Search, Settings, ShieldCheck, Trash2, Upload, Users, X, XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageDepartment } from '../lib/councilPermissions';
-import { callRecruitment } from '../apply/recruitmentApi';
+import { callRecruitment, uploadAdminRecruitmentFile } from '../apply/recruitmentApi';
 import ApplicationFormPrint from '../apply/ApplicationFormPrint';
 import { LoadingOverlay, LoadingScreen } from '../apply/LoadingState';
 import { loadMemberAttachmentPages } from '../apply/docPageRenderer';
@@ -20,6 +20,7 @@ import {
   MEMBER_STATUS_META,
   PARTY_STATUS_META,
   REQUIRED_DOCS,
+  POSITIONS,
   getMemberCompleteness,
   hasOnlineGuardianConsent,
   validatePartySubmission,
@@ -89,6 +90,9 @@ export default function RecruitmentAdminPage() {
   const [reviewPhoto, setReviewPhoto] = useState(null);
   const [reviewNoteDraft, setReviewNoteDraft] = useState('');
   const [clause14Draft, setClause14Draft] = useState({});
+  const [adminEditOpen, setAdminEditOpen] = useState(false);
+  const [adminEditDraft, setAdminEditDraft] = useState(null);
+  const [adminUploadingKey, setAdminUploadingKey] = useState('');
 
   // Official A4 Print state (reuses exact .docx template!)
   const [printApp, setPrintApp] = useState(null);
@@ -236,6 +240,8 @@ export default function RecruitmentAdminPage() {
     setReviewNoteDraft(member.review_note || '');
     setClause14Draft(member.clause14_checks && typeof member.clause14_checks === 'object' ? { ...member.clause14_checks } : {});
     setReviewDocKey('grade');
+    setAdminEditOpen(false);
+    setAdminEditDraft(null);
   }, []);
 
   const activeReviewMember = useMemo(
@@ -296,6 +302,83 @@ export default function RecruitmentAdminPage() {
     setReviewCtx({ ...reviewCtx, memberId: nextId, partyId: nextMember.party_id });
     setReviewNoteDraft(nextMember.review_note || '');
     setClause14Draft(nextMember.clause14_checks && typeof nextMember.clause14_checks === 'object' ? { ...nextMember.clause14_checks } : {});
+    setAdminEditOpen(false);
+    setAdminEditDraft(null);
+  };
+
+  const openAdminEdit = (member) => {
+    setAdminEditDraft({
+      nickname: member.nickname || '',
+      study_plan: member.study_plan || '',
+      gpax: member.gpax !== null && member.gpax !== undefined ? Number(member.gpax).toFixed(2) : '',
+      birth_date: member.birth_date || '',
+      nationality: member.nationality || 'ไทย',
+      religion: member.religion || 'พุทธ',
+      phone: member.phone || '',
+      position_key: member.position_key || 'academic',
+      experience: member.experience || '',
+      guardian_name: member.guardian_name || '',
+      guardian_relation: member.guardian_relation || '',
+      guardian_phone: member.guardian_phone || '',
+      guardian_comment: member.guardian_comment || '',
+    });
+    setAdminEditOpen(true);
+  };
+
+  const handleAdminSaveMember = async (e) => {
+    e.preventDefault();
+    if (!activeReviewMember || !adminEditDraft) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await callRecruitment({
+        action: 'admin_update_member',
+        memberId: activeReviewMember.id,
+        ...adminEditDraft,
+        gpax: adminEditDraft.gpax === '' ? null : Number(adminEditDraft.gpax),
+      });
+      setMembers((prev) => prev.map((m) => (m.id === activeReviewMember.id ? res.member : m)));
+      setAdminEditOpen(false);
+      setNotice({ type: 'success', text: `อัปเดตข้อมูลของ "${activeReviewMember.full_name || activeReviewMember.email}" เรียบร้อยแล้ว` });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdminUploadFile = async (docType, file) => {
+    if (!file || !activeReviewMember) return;
+    setAdminUploadingKey(docType);
+    setNotice(null);
+    try {
+      const res = await uploadAdminRecruitmentFile({
+        memberId: activeReviewMember.id,
+        docType,
+        file,
+      });
+      if (res?.member) {
+        setMembers((prev) => prev.map((m) => (m.id === activeReviewMember.id ? res.member : m)));
+      }
+      if (docType === 'photo' && res?.photo) {
+        setReviewPhoto(res.photo);
+      } else if (res?.signedUrl) {
+        setReviewDocUrls((prev) => ({ ...prev, [docType]: res.signedUrl }));
+      }
+      const label = docType === 'photo'
+        ? 'รูปถ่ายชุดนักเรียน 1.5 นิ้ว'
+        : REQUIRED_DOCS.find((d) => d.key === docType)?.shortLabel || 'เอกสาร';
+      setNotice({
+        type: 'success',
+        text: docType === 'photo'
+          ? `อัปโหลด${label}ให้ "${activeReviewMember.full_name}" เรียบร้อยแล้ว`
+          : `อัปโหลด${label}แทนผู้สมัครเรียบร้อยแล้ว (สถานะเอกสาร: รอตรวจ)`,
+      });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message || 'อัปโหลดไฟล์ไม่สำเร็จ' });
+    } finally {
+      setAdminUploadingKey('');
+    }
   };
 
   const handleReviewMember = async (member, patch, { advanceNext = false } = {}) => {
@@ -1246,14 +1329,45 @@ export default function RecruitmentAdminPage() {
                 {/* LEFT COLUMN: Compact Profile + 3-Doc Viewer */}
                 <div className={`rec-review-docs-col ${mobileShowsClause14 ? 'hide-on-mobile' : ''}`}>
                   <div className="rec-review-profile-strip">
-                    <div style={{ width: 56, height: 72, borderRadius: 8, border: '1.5px solid #4a1270', overflow: 'hidden', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5, color: '#94a3b8', flexShrink: 0 }}>
-                      {reviewPhoto?.found && reviewPhoto?.base64 ? (
-                        <img src={`data:${reviewPhoto.mimeType || 'image/jpeg'};base64,${reviewPhoto.base64}`} alt="รูป 1.5 นิ้ว" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : 'ไม่มีรูป'}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                      <div style={{ width: 56, height: 72, borderRadius: 8, border: '1.5px solid #4a1270', overflow: 'hidden', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10.5, color: '#94a3b8' }}>
+                        {reviewPhoto?.found && reviewPhoto?.base64 ? (
+                          <img src={`data:${reviewPhoto.mimeType || 'image/jpeg'};base64,${reviewPhoto.base64}`} alt="รูป 1.5 นิ้ว" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : 'ไม่มีรูป'}
+                      </div>
+                      <label
+                        className="rec-btn rec-btn-outline rec-btn-sm"
+                        style={{ padding: '2px 7px', fontSize: 10.5, cursor: adminUploadingKey ? 'wait' : 'pointer', gap: 3 }}
+                        title="อัปโหลดรูปชุดนักเรียน 1.5 นิ้วแทนผู้สมัคร"
+                      >
+                        <Camera size={11} />
+                        {adminUploadingKey === 'photo' ? 'กำลังอัป...' : reviewPhoto?.found ? 'เปลี่ยนรูป' : 'อัปรูป'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          style={{ display: 'none' }}
+                          disabled={Boolean(adminUploadingKey || busy)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleAdminUploadFile('photo', f);
+                          }}
+                        />
+                      </label>
                     </div>
                     <div style={{ fontSize: 12.5, lineHeight: 1.48, flex: 1, minWidth: 160 }}>
-                      <div>
-                        รหัส <strong>{activeReviewMember.student_id || '-'}</strong> • <strong>{activeReviewMember.classroom || '-'}</strong>{activeReviewMember.student_no ? ` เลขที่ ${activeReviewMember.student_no}` : ''} • ชื่อเล่น <strong>{activeReviewMember.nickname || '-'}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                        <div>
+                          รหัส <strong>{activeReviewMember.student_id || '-'}</strong> • <strong>{activeReviewMember.classroom || '-'}</strong>{activeReviewMember.student_no ? ` เลขที่ ${activeReviewMember.student_no}` : ''} • ชื่อเล่น <strong>{activeReviewMember.nickname || '-'}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className={`rec-btn rec-btn-sm ${adminEditOpen ? 'rec-btn-purple' : 'rec-btn-outline'}`}
+                          style={{ padding: '3px 9px', fontSize: 11.5 }}
+                          onClick={() => (adminEditOpen ? setAdminEditOpen(false) : openAdminEdit(activeReviewMember))}
+                        >
+                          <Pencil size={12} /> {adminEditOpen ? 'ปิดฟอร์มแก้' : 'แก้ไขข้อมูล'}
+                        </button>
                       </div>
                       <div>
                         GPAX:{' '}
@@ -1267,6 +1381,91 @@ export default function RecruitmentAdminPage() {
                       </div>
                     </div>
                   </div>
+
+                  {adminEditOpen && adminEditDraft && (
+                    <form
+                      onSubmit={handleAdminSaveMember}
+                      style={{
+                        background: '#faf5ff',
+                        border: '1px solid #d8b4fe',
+                        borderRadius: 12,
+                        padding: 12,
+                        marginBottom: 10,
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                        gap: 8,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <div style={{ gridColumn: '1 / -1', fontSize: 11.5, color: '#6b21a8', fontWeight: 600 }}>
+                        แก้ไขข้อมูลแทนผู้สมัคร (ชื่อ-สกุล / รหัส / ห้อง ล็อกตามรายชื่อ ม.4)
+                      </div>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ชื่อเล่น</span>
+                        <input className="rec-input" value={adminEditDraft.nickname} onChange={(e) => setAdminEditDraft((p) => ({ ...p, nickname: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>แผนการเรียน</span>
+                        <input className="rec-input" value={adminEditDraft.study_plan} onChange={(e) => setAdminEditDraft((p) => ({ ...p, study_plan: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>GPAX</span>
+                        <input className="rec-input" type="number" step="0.01" min="0" max="4" value={adminEditDraft.gpax} onChange={(e) => setAdminEditDraft((p) => ({ ...p, gpax: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>วันเกิด</span>
+                        <input className="rec-input" type="date" value={adminEditDraft.birth_date} onChange={(e) => setAdminEditDraft((p) => ({ ...p, birth_date: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>สัญชาติ</span>
+                        <input className="rec-input" value={adminEditDraft.nationality} onChange={(e) => setAdminEditDraft((p) => ({ ...p, nationality: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ศาสนา</span>
+                        <input className="rec-input" value={adminEditDraft.religion} onChange={(e) => setAdminEditDraft((p) => ({ ...p, religion: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>เบอร์โทร</span>
+                        <input className="rec-input" value={adminEditDraft.phone} onChange={(e) => setAdminEditDraft((p) => ({ ...p, phone: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ตำแหน่งในพรรค</span>
+                        <select className="rec-input" value={adminEditDraft.position_key} onChange={(e) => setAdminEditDraft((p) => ({ ...p, position_key: e.target.value }))}>
+                          {POSITIONS.map((pos) => (
+                            <option key={pos.key} value={pos.key}>{pos.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ประสบการณ์หรือผลงาน</span>
+                        <textarea className="rec-input" rows={2} value={adminEditDraft.experience} onChange={(e) => setAdminEditDraft((p) => ({ ...p, experience: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ชื่อผู้ปกครอง</span>
+                        <input className="rec-input" value={adminEditDraft.guardian_name} onChange={(e) => setAdminEditDraft((p) => ({ ...p, guardian_name: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ความสัมพันธ์</span>
+                        <input className="rec-input" value={adminEditDraft.guardian_relation} onChange={(e) => setAdminEditDraft((p) => ({ ...p, guardian_relation: e.target.value }))} />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>เบอร์ผู้ปกครอง</span>
+                        <input className="rec-input" value={adminEditDraft.guardian_phone} onChange={(e) => setAdminEditDraft((p) => ({ ...p, guardian_phone: e.target.value }))} />
+                      </label>
+                      <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ความคิดเห็นผู้ปกครอง</span>
+                        <input className="rec-input" value={adminEditDraft.guardian_comment} onChange={(e) => setAdminEditDraft((p) => ({ ...p, guardian_comment: e.target.value }))} />
+                      </label>
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                        <button type="button" className="rec-btn rec-btn-outline rec-btn-sm" onClick={() => setAdminEditOpen(false)} disabled={busy}>
+                          ยกเลิก
+                        </button>
+                        <button type="submit" className="rec-btn rec-btn-purple rec-btn-sm" disabled={busy}>
+                          <Save size={13} /> บันทึกการแก้ไข
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {/* Doc Switcher + Per-Doc Quick Approve/Revision */}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1288,6 +1487,25 @@ export default function RecruitmentAdminPage() {
                       })}
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <label
+                        className="rec-btn rec-btn-outline rec-btn-sm"
+                        style={{ cursor: adminUploadingKey ? 'wait' : 'pointer' }}
+                        title={`อัปโหลด${activeDoc.shortLabel}แทนผู้สมัคร`}
+                      >
+                        <Upload size={13} />
+                        {adminUploadingKey === activeDoc.key ? 'กำลังอัป...' : 'อัปไฟล์แทน'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          style={{ display: 'none' }}
+                          disabled={Boolean(adminUploadingKey || busy)}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleAdminUploadFile(activeDoc.key, f);
+                          }}
+                        />
+                      </label>
                       {activeDocUrl && (
                         <a href={activeDocUrl} target="_blank" rel="noopener noreferrer" className="rec-btn rec-btn-outline rec-btn-sm" style={{ textDecoration: 'none' }}>
                           <ExternalLink size={13} /> เต็มจอ

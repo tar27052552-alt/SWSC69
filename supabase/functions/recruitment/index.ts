@@ -3,8 +3,9 @@ import { corsHeaders, getAdminClient, jsonResponse } from '../_shared/auth.ts';
 
 const ACADEMIC_YEAR = 2570;
 const BUCKET = 'recruitment-docs';
-const ALLOWED_DOC_TYPES = new Set(['grade', 'conduct', 'consent']);
+const ALLOWED_DOC_TYPES = new Set(['grade', 'conduct', 'consent', 'photo']);
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+const ALLOWED_PHOTO_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_CLASSROOMS = new Set(Array.from({ length: 14 }, (_, i) => `ม.4/${i + 1}`));
 const APPLY_PORTAL_URL = 'https://swscofficial.com/apply/';
 const ADMIN_RECRUITMENT_URL = 'https://swscofficial.com/admin/#/admin-recruitment';
@@ -425,27 +426,45 @@ async function verifyDocumentWithGemini(params: {
 }
 
 async function resolveStudentPhoto(
-  _admin: ReturnType<typeof getAdminClient>,
-  { studentId, classroom }: { studentId: string; classroom: string; photoPath?: string | null },
+  admin: ReturnType<typeof getAdminClient>,
+  { studentId, classroom, photoPath }: { studentId: string; classroom: string; photoPath?: string | null },
 ) {
-  // Strictly resolve official student photo from school Google Drive folder (M4 / 4.x / <studentId>.JPG)
-  const cleanId = String(studentId || '').trim().toLowerCase();
-  if (!cleanId) return { found: false };
-
-  let fileId: string | null = null;
-  const primaryFolder = M4_DRIVE_FOLDERS[classroom];
-  if (primaryFolder) {
-    const idx = await getDriveFolderIndex(primaryFolder);
-    fileId = idx[cleanId] || null;
+  // 1. Prefer explicitly uploaded school uniform photo in Supabase Storage (student fallback or admin replacement)
+  const cleanPath = String(photoPath || '').trim();
+  if (cleanPath && cleanPath.startsWith(`${ACADEMIC_YEAR}/`) && !cleanPath.includes('..')) {
+    const { data: blob, error } = await admin.storage.from(BUCKET).download(cleanPath);
+    if (!error && blob) {
+      const arr = new Uint8Array(await blob.arrayBuffer());
+      const ext = cleanPath.split('.').pop()?.toLowerCase() || '';
+      const mimeType = blob.type && blob.type !== 'application/octet-stream'
+        ? blob.type
+        : ext === 'png'
+          ? 'image/png'
+          : ext === 'webp'
+            ? 'image/webp'
+            : 'image/jpeg';
+      return { found: true, source: 'upload', path: cleanPath, mimeType, base64: bytesToBase64(arr) };
+    }
   }
-  // Fallback: search remaining M4 folders if student changed room or selected wrong room
-  if (!fileId) {
-    const others = Object.values(M4_DRIVE_FOLDERS).filter((id) => id !== primaryFolder);
-    const indexes = await Promise.all(others.map((id) => getDriveFolderIndex(id)));
-    for (const idx of indexes) {
-      if (idx[cleanId]) {
-        fileId = idx[cleanId];
-        break;
+
+  // 2. Official student photo from school Google Drive folder (M4 / 4.x / <studentId>.JPG)
+  const cleanId = String(studentId || '').trim().toLowerCase();
+  let fileId: string | null = null;
+  if (cleanId) {
+    const primaryFolder = M4_DRIVE_FOLDERS[classroom];
+    if (primaryFolder) {
+      const idx = await getDriveFolderIndex(primaryFolder);
+      fileId = idx[cleanId] || null;
+    }
+    // Fallback: search remaining M4 folders if student changed room or selected wrong room
+    if (!fileId) {
+      const others = Object.values(M4_DRIVE_FOLDERS).filter((id) => id !== primaryFolder);
+      const indexes = await Promise.all(others.map((id) => getDriveFolderIndex(id)));
+      for (const idx of indexes) {
+        if (idx[cleanId]) {
+          fileId = idx[cleanId];
+          break;
+        }
       }
     }
   }
@@ -995,6 +1014,156 @@ Deno.serve(async (req) => {
         return jsonResponse(photo);
       }
 
+      if (action === 'admin_update_member') {
+        const memberId = String(body.memberId || '').trim();
+        if (!isUuid(memberId)) return fail('รหัสสมาชิกไม่ถูกต้อง');
+        const { data: existing, error: fetchErr } = await admin
+          .from('recruitment_members')
+          .select('*')
+          .eq('id', memberId)
+          .eq('academic_year', ACADEMIC_YEAR)
+          .maybeSingle();
+        if (fetchErr) throw fetchErr;
+        if (!existing) return fail('ไม่พบข้อมูลผู้สมัคร', 404);
+
+        const patch: Record<string, unknown> = {
+          updated_at: new Date().toISOString(),
+        };
+
+        if (body.nickname !== undefined) patch.nickname = String(body.nickname || '').trim().slice(0, 60);
+        if (body.study_plan !== undefined) patch.study_plan = String(body.study_plan || '').trim().slice(0, 120);
+        if (body.nationality !== undefined) patch.nationality = String(body.nationality || 'ไทย').trim().slice(0, 60);
+        if (body.religion !== undefined) patch.religion = String(body.religion || 'พุทธ').trim().slice(0, 60);
+        if (body.phone !== undefined) patch.phone = String(body.phone || '').trim().slice(0, 30);
+        if (body.experience !== undefined) patch.experience = String(body.experience || '').trim().slice(0, 2000);
+        if (body.is_special_room !== undefined) patch.is_special_room = Boolean(body.is_special_room);
+        if (body.special_room_or_club !== undefined) patch.special_room_or_club = String(body.special_room_or_club || '').trim().slice(0, 120);
+        if (body.guardian_name !== undefined) patch.guardian_name = String(body.guardian_name || '').trim().slice(0, 160);
+        if (body.guardian_relation !== undefined) patch.guardian_relation = String(body.guardian_relation || '').trim().slice(0, 60);
+        if (body.guardian_phone !== undefined) patch.guardian_phone = String(body.guardian_phone || '').trim().slice(0, 30);
+        if (body.guardian_comment !== undefined) patch.guardian_comment = String(body.guardian_comment || '').trim().slice(0, 500);
+
+        if (body.birth_date !== undefined) {
+          const b = String(body.birth_date || '').trim();
+          if (b && !/^\d{4}-\d{2}-\d{2}$/.test(b)) return fail('รูปแบบวันเกิดไม่ถูกต้อง (YYYY-MM-DD)');
+          patch.birth_date = b || null;
+        }
+        if (body.gpax !== undefined) {
+          const raw = body.gpax === '' || body.gpax === null ? null : Number(body.gpax);
+          if (raw !== null && (!Number.isFinite(raw) || raw < 0 || raw > 4)) {
+            return fail('เกรดเฉลี่ยสะสม (GPAX) ต้องอยู่ระหว่าง 0.00 - 4.00');
+          }
+          patch.gpax = raw !== null ? Number(raw.toFixed(2)) : null;
+        }
+        if (body.position_key !== undefined) {
+          const posKey = String(body.position_key || '').trim();
+          if (!POSITION_MAP[posKey]) return fail('ตำแหน่งในพรรคไม่ถูกต้อง');
+          patch.position_key = posKey;
+          patch.position_label = POSITION_MAP[posKey].label;
+        }
+
+        const { data: updated, error: updErr } = await admin
+          .from('recruitment_members')
+          .update(patch)
+          .eq('id', memberId)
+          .select('*')
+          .single();
+        if (updErr) throw updErr;
+        return jsonResponse({ member: updated });
+      }
+
+      if (action === 'admin_get_upload_url') {
+        const memberId = String(body.memberId || '').trim();
+        const docType = String(body.docType || '').trim();
+        const mimeType = String(body.mimeType || '').trim();
+        if (!isUuid(memberId) || !ALLOWED_DOC_TYPES.has(docType)) return fail('ประเภทเอกสารไม่ถูกต้อง');
+        if (docType === 'photo') {
+          if (!ALLOWED_PHOTO_MIME_TYPES.has(mimeType)) return fail('รูปถ่ายชุดนักเรียนรองรับเฉพาะไฟล์ JPG, PNG หรือ WebP เท่านั้น');
+        } else if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+          return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
+        }
+
+        const { data: target, error: targetErr } = await admin
+          .from('recruitment_members')
+          .select('id, party_id')
+          .eq('id', memberId)
+          .eq('academic_year', ACADEMIC_YEAR)
+          .maybeSingle();
+        if (targetErr) throw targetErr;
+        if (!target) return fail('ไม่พบข้อมูลผู้สมัคร', 404);
+
+        const ext = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const path = `${ACADEMIC_YEAR}/${target.party_id}/${target.id}/${docType}-${Date.now()}.${ext}`;
+        const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
+        if (error) throw error;
+        return jsonResponse({ path, token: data.token, signedUrl: data.signedUrl });
+      }
+
+      if (action === 'admin_attach_member_file') {
+        const memberId = String(body.memberId || '').trim();
+        const docType = String(body.docType || '').trim();
+        const path = String(body.path || '').trim();
+        if (!isUuid(memberId) || !ALLOWED_DOC_TYPES.has(docType)) return fail('ประเภทเอกสารไม่ถูกต้อง');
+
+        const { data: target, error: targetErr } = await admin
+          .from('recruitment_members')
+          .select('*')
+          .eq('id', memberId)
+          .eq('academic_year', ACADEMIC_YEAR)
+          .maybeSingle();
+        if (targetErr) throw targetErr;
+        if (!target) return fail('ไม่พบข้อมูลผู้สมัคร', 404);
+        if (!path || !isValidMemberStoragePath(path, target.party_id, target.id)) {
+          return fail('เส้นทางไฟล์ไม่ถูกต้อง', 403);
+        }
+
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        let prevPath: string | null = null;
+        if (docType === 'photo') {
+          prevPath = target.photo_path;
+          patch.photo_path = path;
+        } else if (docType === 'grade') {
+          prevPath = target.doc_grade_path;
+          patch.doc_grade_path = path;
+          patch.doc_grade_status = 'pending';
+        } else if (docType === 'conduct') {
+          prevPath = target.doc_conduct_path;
+          patch.doc_conduct_path = path;
+          patch.doc_conduct_status = 'pending';
+        } else if (docType === 'consent') {
+          prevPath = target.doc_consent_path;
+          patch.doc_consent_path = path;
+          patch.doc_consent_status = 'pending';
+        }
+
+        const { data: updated, error: updErr } = await admin
+          .from('recruitment_members')
+          .update(patch)
+          .eq('id', memberId)
+          .select('*')
+          .single();
+        if (updErr) throw updErr;
+
+        if (prevPath && prevPath !== path && isValidMemberStoragePath(prevPath, target.party_id, target.id)) {
+          await admin.storage.from(BUCKET).remove([prevPath]).catch(() => {});
+        }
+
+        let photo = null;
+        let signedUrl: string | null = null;
+        if (docType === 'photo') {
+          photo = await resolveStudentPhoto(admin, {
+            studentId: String(updated.student_id || ''),
+            classroom: String(updated.classroom || ''),
+            photoPath: path,
+          });
+        } else {
+          const { data: urlData } = await admin.storage.from(BUCKET).createSignedUrl(path, 300);
+          signedUrl = urlData?.signedUrl || null;
+        }
+
+        return jsonResponse({ member: updated, photo, signedUrl });
+      }
+
       return fail('ไม่พบคำสั่งหลังบ้านที่ร้องขอ', 404);
     }
 
@@ -1390,6 +1559,12 @@ Deno.serve(async (req) => {
           patch.doc_consent_path = body.doc_consent_path.trim() || null;
           if (patch.doc_consent_path !== target.doc_consent_path) patch.doc_consent_status = 'pending';
         }
+        if (typeof body.photo_path === 'string') {
+          if (!isValidMemberStoragePath(body.photo_path, myParty.id, target.id)) {
+            return fail('เส้นทางไฟล์รูปถ่ายชุดนักเรียนไม่ถูกต้อง', 403);
+          }
+          patch.photo_path = body.photo_path.trim() || null;
+        }
 
         const { error } = await admin.from('recruitment_members').update(patch).eq('id', target.id);
         if (error) {
@@ -1475,12 +1650,18 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'get_upload_url') {
-      if (!isPartyEditable) return fail('ไม่สามารถอัปโหลดเอกสารหลังส่งใบสมัครแล้วได้', 409);
       const targetId = String(body.memberId || existingMember.id);
       const docType = String(body.docType || '');
       const mimeType = String(body.mimeType || '');
       if (!isUuid(targetId) || !ALLOWED_DOC_TYPES.has(docType)) return fail('ประเภทเอกสารไม่ถูกต้อง');
-      if (!ALLOWED_MIME_TYPES.has(mimeType)) return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
+      if (docType === 'photo') {
+        if (!ALLOWED_PHOTO_MIME_TYPES.has(mimeType)) {
+          return fail('รูปถ่ายชุดนักเรียนรองรับเฉพาะไฟล์ JPG, PNG หรือ WebP เท่านั้น');
+        }
+      } else {
+        if (!isPartyEditable) return fail('ไม่สามารถอัปโหลดเอกสารหลังส่งใบสมัครแล้วได้', 409);
+        if (!ALLOWED_MIME_TYPES.has(mimeType)) return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
+      }
       if (targetId !== existingMember.id) return fail('สมาชิกแต่ละคนต้องอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น', 403);
 
       const { data: target } = await admin
@@ -1490,7 +1671,11 @@ Deno.serve(async (req) => {
         .eq('party_id', myParty.id)
         .maybeSingle();
       if (!target) return fail('ไม่พบสมาชิกในพรรคนี้', 404);
-      if (isMemberLocked(target)) {
+      if (docType === 'photo') {
+        if (target.member_status === 'approved') {
+          return fail('ใบสมัครนี้ได้รับการอนุมัติแล้ว ไม่สามารถเปลี่ยนรูปถ่ายได้', 409);
+        }
+      } else if (isMemberLocked(target)) {
         return fail('ใบสมัครนี้ถูกยืนยันส่งและล็อกแล้ว ไม่สามารถอัปโหลดเอกสารเพิ่มได้', 409);
       }
 
@@ -1499,6 +1684,42 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
       if (error) throw error;
       return jsonResponse({ path, token: data.token, signedUrl: data.signedUrl });
+    }
+
+    if (action === 'save_member_photo') {
+      const targetId = String(body.memberId || existingMember.id);
+      const photoPath = String(body.photo_path || '').trim();
+      if (!isUuid(targetId) || targetId !== existingMember.id) {
+        return fail('สมาชิกแต่ละคนต้องอัปโหลดรูปถ่ายด้วยบัญชีของตนเองเท่านั้น', 403);
+      }
+      if (!photoPath || !isValidMemberStoragePath(photoPath, myParty.id, targetId)) {
+        return fail('เส้นทางไฟล์รูปถ่ายชุดนักเรียนไม่ถูกต้อง', 403);
+      }
+      if (existingMember.member_status === 'approved') {
+        return fail('ใบสมัครนี้ได้รับการอนุมัติแล้ว ไม่สามารถเปลี่ยนรูปถ่ายได้', 409);
+      }
+
+      const prevPhotoPath = existingMember.photo_path;
+      const { error } = await admin
+        .from('recruitment_members')
+        .update({ photo_path: photoPath, updated_at: new Date().toISOString() })
+        .eq('id', targetId)
+        .eq('party_id', myParty.id);
+      if (error) throw error;
+
+      if (prevPhotoPath && prevPhotoPath !== photoPath && isValidMemberStoragePath(prevPhotoPath, myParty.id, targetId)) {
+        await admin.storage.from(BUCKET).remove([prevPhotoPath]).catch(() => {});
+      }
+
+      const [state, photo] = await Promise.all([
+        loadMyState(),
+        resolveStudentPhoto(admin, {
+          studentId: String(existingMember.student_id || ''),
+          classroom: String(existingMember.classroom || ''),
+          photoPath,
+        }),
+      ]);
+      return jsonResponse({ ...state, photo });
     }
 
     if (action === 'verify_doc') {

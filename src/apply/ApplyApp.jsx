@@ -284,7 +284,7 @@ export default function ApplyApp() {
           nationality: data.myMember.nationality || 'ไทย',
           religion: data.myMember.religion || 'พุทธ',
           experience: data.myMember.experience || '',
-          photo_path: '',
+          photo_path: data.myMember.photo_path || '',
           is_special_room: Boolean(data.myMember.is_special_room),
           special_room_or_club: data.myMember.special_room_or_club || '',
           gpax: data.myMember.gpax !== null && data.myMember.gpax !== undefined ? Number(data.myMember.gpax).toFixed(2) : '',
@@ -600,6 +600,36 @@ export default function ApplyApp() {
       showNotice('error', err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSelfPhotoUpload = async (file) => {
+    if (!file || !myMember) return;
+    setUploadingKey(`${myMember.id}:photo`);
+    setNotice(null);
+    try {
+      const { path } = await uploadRecruitmentDoc({
+        memberId: myMember.id,
+        docType: 'photo',
+        file,
+      });
+      const res = await callRecruitment({
+        action: 'save_member_photo',
+        memberId: myMember.id,
+        photo_path: path,
+      });
+      if (res?.party || res?.myMember) {
+        setMyState(res);
+      }
+      setSelfForm((prev) => (prev ? { ...prev, photo_path: path } : prev));
+      if (res?.photo) {
+        setSelfPhoto(res.photo);
+      }
+      showNotice('success', 'อัปโหลดรูปถ่ายชุดนักเรียนเรียบร้อยแล้ว!');
+    } catch (err) {
+      showNotice('error', err.message || 'อัปโหลดรูปถ่ายชุดนักเรียนไม่สำเร็จ');
+    } finally {
+      setUploadingKey('');
     }
   };
 
@@ -1725,8 +1755,8 @@ export default function ApplyApp() {
                           <StatusPill status={myMember.member_status} map={MEMBER_STATUS_META} />
                         </div>
 
-                        {/* 1.5" Student Photo Preview (Strictly Auto from School Google Drive) */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 12, borderRadius: 12, background: '#faf5ff', border: '1px solid #e9dff2', marginBottom: 16, flexWrap: 'wrap' }}>
+                        {/* 1.5" Student Photo Preview (Auto from School Google Drive, fallback to Student Uniform Photo Upload) */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 12, borderRadius: 12, background: !photoLoading && !selfPhoto?.found ? '#fffbeb' : '#faf5ff', border: `1px solid ${!photoLoading && !selfPhoto?.found ? '#fde68a' : '#e9dff2'}`, marginBottom: 16, flexWrap: 'wrap' }}>
                           <div style={{ width: 66, height: 84, borderRadius: 8, border: '1.5px solid #2d1046', background: '#fff', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 11, color: '#52525b', textAlign: 'center', padding: 4 }}>
                             {photoLoading ? (
                               'กำลังดึงรูป...'
@@ -1738,13 +1768,56 @@ export default function ApplyApp() {
                           </div>
                           <div style={{ flex: 1, minWidth: 180 }}>
                             <div style={{ fontWeight: 700, fontSize: 14, color: '#2d1046', display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <Lock size={14} color="#6b21a8" /> รูปถ่ายชุดนักเรียน 1.5 นิ้ว (ล็อกตามระบบโรงเรียน)
+                              {selfPhoto?.source === 'drive' ? (
+                                <><Lock size={14} color="#6b21a8" /> รูปถ่ายชุดนักเรียน 1.5 นิ้ว (ล็อกตามระบบโรงเรียน)</>
+                              ) : selfPhoto?.source === 'upload' ? (
+                                <><Camera size={14} color="#6b21a8" /> รูปถ่ายชุดนักเรียน 1.5 นิ้ว (อัปโหลดเอง)</>
+                              ) : (
+                                <><Camera size={14} color="#b45309" /> รูปถ่ายชุดนักเรียน 1.5 นิ้ว (อัปโหลดรูปชุดนักเรียน)</>
+                              )}
                             </div>
-                            <div style={{ fontSize: 12.5, color: '#52525b', marginTop: 4 }}>
-                              {selfPhoto?.found
-                                ? '✓ พบข้อมูลรูปถ่ายนักเรียนในระบบแล้ว'
-                                : 'ไม่พบข้อมูลรูปถ่ายในระบบ (กรุณาติดต่อคณะกรรมการสภานักเรียน)'}
+                            <div style={{ fontSize: 12.5, color: !photoLoading && !selfPhoto?.found ? '#92400e' : '#52525b', marginTop: 4 }}>
+                              {photoLoading
+                                ? 'กำลังตรวจสอบรูปถ่ายจากระบบโรงเรียน...'
+                                : selfPhoto?.source === 'drive'
+                                  ? '✓ พบข้อมูลรูปถ่ายนักเรียนในระบบโรงเรียนแล้ว'
+                                  : selfPhoto?.source === 'upload'
+                                    ? '✓ อัปโหลดรูปถ่ายชุดนักเรียนเรียบร้อยแล้ว (แสดงในใบสมัครอัตโนมัติ)'
+                                    : 'ไม่พบรูปถ่ายในระบบโรงเรียน กรุณาอัปโหลดรูปถ่ายชุดนักเรียนหน้าตรง (JPG / PNG / WebP)'}
                             </div>
+                            {!photoLoading && selfPhoto?.source !== 'drive' && myMember?.member_status !== 'approved' && (
+                              <div style={{ marginTop: 8 }}>
+                                <label
+                                  className="btn-purple"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '6px 14px',
+                                    fontSize: 12.5,
+                                    cursor: uploadingKey ? 'wait' : 'pointer',
+                                  }}
+                                >
+                                  <Camera size={14} />
+                                  {uploadingKey === `${myMember?.id}:photo`
+                                    ? 'กำลังอัปโหลด...'
+                                    : selfPhoto?.source === 'upload'
+                                      ? 'เปลี่ยนรูปชุดนักเรียน'
+                                      : 'อัปโหลดรูปชุดนักเรียน'}
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    style={{ display: 'none' }}
+                                    disabled={Boolean(uploadingKey)}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (f) handleSelfPhotoUpload(f);
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2106,6 +2179,53 @@ export default function ApplyApp() {
                           {!myCompleteness.complete && (
                             <div className="notice-bar notice-error" style={{ marginTop: 12, marginBottom: 0 }}>
                               <span><strong>ยังขาดรายการบังคับ:</strong> {myCompleteness.missing.join(', ')}</span>
+                            </div>
+                          )}
+
+                          {!photoLoading && !selfPhoto?.found && myMember?.member_status !== 'approved' && (
+                            <div
+                              style={{
+                                marginTop: 12,
+                                padding: '12px 14px',
+                                borderRadius: 12,
+                                background: '#fffbeb',
+                                border: '1px solid #fde68a',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 12,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ fontSize: 13, color: '#92400e', flex: 1, minWidth: 200 }}>
+                                <strong>ไม่พบรูปถ่ายนักเรียนในระบบโรงเรียน:</strong> กรุณาอัปโหลดรูปถ่ายชุดนักเรียนหน้าตรง เพื่อให้แสดงในใบสมัครและเอกสาร PDF
+                              </div>
+                              <label
+                                className="btn-purple"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  padding: '7px 14px',
+                                  fontSize: 12.5,
+                                  cursor: uploadingKey ? 'wait' : 'pointer',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Camera size={14} />
+                                {uploadingKey === `${myMember?.id}:photo` ? 'กำลังอัปโหลด...' : 'อัปโหลดรูปชุดนักเรียน'}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  style={{ display: 'none' }}
+                                  disabled={Boolean(uploadingKey)}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (f) handleSelfPhotoUpload(f);
+                                  }}
+                                />
+                              </label>
                             </div>
                           )}
 
@@ -2898,9 +3018,11 @@ export default function ApplyApp() {
             ? 'กำลังเตรียมชุดเอกสารทั้งพรรค (PDF)...'
             : printBusy === 'single'
               ? 'กำลังเตรียมเอกสารใบสมัครและไฟล์แนบ...'
-              : uploadingKey
-                ? 'กำลังอัปโหลดและตรวจสอบเอกสารด้วย AI...'
-                : 'กำลังบันทึกและส่งข้อมูล...'
+              : uploadingKey?.endsWith(':photo')
+                ? 'กำลังอัปโหลดรูปถ่ายชุดนักเรียน...'
+                : uploadingKey
+                  ? 'กำลังอัปโหลดและตรวจสอบเอกสารด้วย AI...'
+                  : 'กำลังบันทึกและส่งข้อมูล...'
         }
         subtitle={
           printBusy === 'bundle'
