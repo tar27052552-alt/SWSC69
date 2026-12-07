@@ -43,18 +43,27 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef(null);
+  const lastExportedRef = useRef('');
+  const initializedSizeRef = useRef(false);
   const [hasStroke, setHasStroke] = useState(Boolean(value));
   const showStroke = Boolean(value) || hasStroke;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    // Do NOT wipe and redraw the canvas when `value` just came from our own live stroke export!
+    if (initializedSizeRef.current && value && value === lastExportedRef.current) {
+      return;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(260, Math.round(rect.width || 420));
     const cssH = height;
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
+    initializedSizeRef.current = true;
 
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -64,17 +73,23 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     ctx.strokeStyle = '#1e1b4b';
     ctx.lineWidth = strokeWidth;
 
-    if (value) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.clearRect(0, 0, cssW, cssH);
-        const scale = Math.min(cssW / img.width, cssH / img.height, 1);
-        const drawW = img.width * scale;
-        const drawH = img.height * scale;
-        ctx.drawImage(img, (cssW - drawW) / 2, (cssH - drawH) / 2, drawW, drawH);
-      };
-      img.src = value;
+    if (!value) {
+      lastExportedRef.current = '';
+      return;
     }
+
+    lastExportedRef.current = value;
+    const img = new Image();
+    img.onload = () => {
+      ctx.clearRect(0, 0, cssW, cssH);
+      const naturalCssW = img.width / dpr;
+      const naturalCssH = img.height / dpr;
+      const scale = Math.min((cssW * 0.9) / naturalCssW, (cssH * 0.9) / naturalCssH, 1);
+      const drawW = naturalCssW * scale;
+      const drawH = naturalCssH * scale;
+      ctx.drawImage(img, (cssW - drawW) / 2, (cssH - drawH) / 2, drawW, drawH);
+    };
+    img.src = value;
   }, [value, height, strokeWidth]);
 
   const getPoint = (e) => {
@@ -132,7 +147,9 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
       // ignore if pointer was not captured
     }
     if (canvasRef.current && onChange) {
-      onChange(exportTrimmedPng(canvasRef.current));
+      const exported = exportTrimmedPng(canvasRef.current);
+      lastExportedRef.current = exported;
+      onChange(exported);
     }
   };
 
@@ -167,6 +184,7 @@ export default function SignaturePad({
 }) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [fsDraft, setFsDraft] = useState('');
+  const [padKey, setPadKey] = useState(0);
 
   useEffect(() => {
     if (!fullscreenOpen) return undefined;
@@ -180,6 +198,7 @@ export default function SignaturePad({
   const openFullscreen = () => {
     if (disabled) return;
     setFsDraft(value || '');
+    setPadKey((k) => k + 1);
     setFullscreenOpen(true);
   };
 
@@ -262,6 +281,7 @@ export default function SignaturePad({
 
             <div className="sig-fs-body">
               <DrawingCanvas
+                key={padKey}
                 value={fsDraft}
                 onChange={setFsDraft}
                 disabled={false}
@@ -274,7 +294,10 @@ export default function SignaturePad({
               <button
                 type="button"
                 className="btn-outline"
-                onClick={() => setFsDraft('')}
+                onClick={() => {
+                  setFsDraft('');
+                  setPadKey((k) => k + 1);
+                }}
               >
                 <RotateCcw size={15} /> ล้างเซ็นใหม่
               </button>
