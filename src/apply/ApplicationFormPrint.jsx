@@ -39,6 +39,101 @@ function extractRoomNumber(classroom) {
   return match ? match[1] : String(classroom || '').replace(/^ม\.?\s*[4๔]\/?/i, '').trim();
 }
 
+const THAI_COMBINING_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/;
+
+function estimateVisualWidth(text) {
+  let width = 0;
+  for (const ch of String(text || '')) {
+    if (THAI_COMBINING_RE.test(ch)) continue;
+    if (ch === ' ') width += 0.55;
+    else if (ch >= 'A' && ch <= 'Z') width += 1.35;
+    else if (ch >= 'a' && ch <= 'z') width += 0.95;
+    else width += 1;
+  }
+  return width;
+}
+
+function fitTextStyle(text, maxUnitsAt14px, minFontPx = 9.5) {
+  const width = estimateVisualWidth(text);
+  if (!width || width <= maxUnitsAt14px) return undefined;
+  const fontSize = Math.max(minFontPx, Math.floor((14 * (maxUnitsAt14px / width)) * 2) / 2);
+  return {
+    fontSize: `${fontSize}px`,
+    letterSpacing: fontSize <= 11.5 ? '-0.2px' : undefined,
+  };
+}
+
+function segmentWords(text) {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
+    return Array.from(segmenter.segment(text), (s) => s.segment);
+  }
+  return String(text || '').split(/(\s+)/).filter(Boolean);
+}
+
+function splitExperienceText(rawText) {
+  const normalized = String(rawText || '').replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return { line1: '', line2: '', style: undefined };
+
+  const singleLine = normalized.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const baseLine1Units = 50;
+  const baseLine2Units = 74;
+  const totalUnits = estimateVisualWidth(singleLine);
+
+  let fontSize = 14;
+  if (totalUnits > baseLine1Units + baseLine2Units - 4) {
+    fontSize = Math.max(9.5, Math.floor((14 * ((baseLine1Units + baseLine2Units - 4) / totalUnits)) * 2) / 2);
+  }
+  const scaleFactor = 14 / fontSize;
+  const line1Budget = baseLine1Units * scaleFactor;
+  const line2Budget = baseLine2Units * scaleFactor;
+
+  const explicitLines = normalized.split('\n').map((s) => s.trim()).filter(Boolean);
+  if (
+    explicitLines.length >= 2 &&
+    estimateVisualWidth(explicitLines[0]) <= line1Budget &&
+    estimateVisualWidth(explicitLines.slice(1).join(' ')) <= line2Budget
+  ) {
+    return {
+      line1: explicitLines[0],
+      line2: explicitLines.slice(1).join(' '),
+      style: fontSize < 14 ? { fontSize: `${fontSize}px`, letterSpacing: fontSize <= 11.5 ? '-0.2px' : undefined } : undefined,
+    };
+  }
+
+  const tokens = segmentWords(singleLine);
+  let line1 = '';
+  let line1Units = 0;
+  let splitIdx = tokens.length;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    const tokenUnits = estimateVisualWidth(token);
+    if (line1 && line1Units + tokenUnits > line1Budget) {
+      splitIdx = i;
+      break;
+    }
+    line1 += token;
+    line1Units += tokenUnits;
+  }
+
+  const line2 = tokens.slice(splitIdx).join('').trim();
+  const maxActualScale = Math.max(
+    line1Units / baseLine1Units,
+    estimateVisualWidth(line2) / baseLine2Units,
+    1
+  );
+  const finalFontSize = maxActualScale > 1
+    ? Math.max(9.5, Math.floor((14 / maxActualScale) * 2) / 2)
+    : fontSize;
+
+  return {
+    line1: line1.trimEnd(),
+    line2,
+    style: finalFontSize < 14 ? { fontSize: `${finalFontSize}px`, letterSpacing: finalFontSize <= 11.5 ? '-0.2px' : undefined } : undefined,
+  };
+}
+
 function PageWatermark() {
   return <img src={councilLogoUrl} alt="" aria-hidden="true" className="app-a4-watermark" />;
 }
@@ -75,12 +170,20 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
   const phoneThai = toThaiDigits(member?.phone || '');
   const partyNameThai = toThaiDigits(party?.party_name || '');
   const positionLabelThai = toThaiDigits(member?.position_label || '');
-  const rawExperienceThai = toThaiDigits(member?.experience || '').replace(/\r\n?/g, '\n').trim();
-  const expParts = rawExperienceThai.split('\n');
-  const expLine1 = expParts.length >= 2 ? expParts[0].trim().slice(0, 62) : rawExperienceThai.slice(0, 62);
-  const expLine2 = expParts.length >= 2 ? expParts.slice(1).join(' ').trim().slice(0, 83) : rawExperienceThai.slice(62, 145);
+  const partyVisualWidth = estimateVisualWidth(partyNameThai);
+  const posVisualWidth = estimateVisualWidth(positionLabelThai);
+  const partyFlex = Math.max(1.05, Math.min(2.3, (partyVisualWidth + 4) / Math.max(posVisualWidth + 4, 14)));
+  const posFlex = Math.max(0.95, Math.min(1.8, (posVisualWidth + 4) / Math.max(partyVisualWidth + 4, 14)));
+  const totalPartyPosFlex = partyFlex + posFlex;
+  const partyRowUnits = 60 * (partyFlex / totalPartyPosFlex);
+  const posRowUnits = 60 * (posFlex / totalPartyPosFlex);
+  const partyRowStyle = fitTextStyle(partyNameThai, partyRowUnits, 9.5);
+  const posRowStyle = fitTextStyle(positionLabelThai, posRowUnits, 9.5);
+  const rawExperienceThai = toThaiDigits(member?.experience || '');
+  const { line1: expLine1, line2: expLine2, style: expStyle } = splitExperienceText(rawExperienceThai);
   const guardianName = member?.guardian_name || '';
   const guardianCommentThai = toThaiDigits(member?.guardian_comment || '');
+  const guardianCommentStyle = fitTextStyle(guardianCommentThai, 28, 9.5);
   const isGuardianApproved = hasOnlineGuardianConsent(member);
   const c14 = (member?.clause14_checks && typeof member.clause14_checks === 'object') ? member.clause14_checks : {};
   const c14Page1Items = CLAUSE_14_ITEMS.slice(0, 7);
@@ -164,17 +267,17 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">พรรค</span>
-            <span className="app-a4-fill" style={{ flex: 0.9 }}>{partyNameThai}</span>
+            <span className="app-a4-fill" style={{ flex: partyFlex, ...partyRowStyle }}>{partyNameThai}</span>
             <span className="app-a4-lbl">ดำรงตำแหน่ง</span>
-            <span className="app-a4-fill" style={{ flex: 1.5 }}>{positionLabelThai}</span>
+            <span className="app-a4-fill" style={{ flex: posFlex, ...posRowStyle }}>{positionLabelThai}</span>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">ประสบการณ์หรือผลงาน (ถ้ามี)</span>
-            <span className="app-a4-fill" style={{ flex: 1 }}>{expLine1}</span>
+            <span className="app-a4-fill" style={{ flex: 1, ...expStyle }}>{expLine1}</span>
           </div>
           <div className="app-a4-row">
-            <span className="app-a4-fill" style={{ flex: 1 }}>{expLine2}</span>
+            <span className="app-a4-fill" style={{ flex: 1, ...expStyle }}>{expLine2}</span>
           </div>
         </div>
 
@@ -186,7 +289,7 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
             </div>
             <div className="app-a4-row">
               <span className="app-a4-lbl">ความคิดเห็น</span>
-              <span className="app-a4-fill" style={{ flex: 1 }}>{guardianCommentThai}</span>
+              <span className="app-a4-fill" style={{ flex: 1, ...guardianCommentStyle }}>{guardianCommentThai}</span>
             </div>
           </div>
 
@@ -267,7 +370,12 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
         <div className="app-a4-c14-overall">
           <div className="app-a4-row" style={{ paddingLeft: '12mm' }}>
             <span style={{ whiteSpace: 'nowrap' }}>เป็นผู้สมัครคณะกรรมการสภานักเรียน ปีการศึกษา ๒๕๗๐ พรรค</span>
-            <span className="app-a4-fill app-a4-fill-center" style={{ flex: 1, fontWeight: 700 }}>{partyNameThai}</span>
+            <span
+              className="app-a4-fill app-a4-fill-center"
+              style={{ flex: 1, fontWeight: 700, ...fitTextStyle(partyNameThai, 28, 9.5) }}
+            >
+              {partyNameThai}
+            </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12mm', flexWrap: 'wrap' }}>
             <CheckMarkBox checked={c14.overall === 'pass'} label="ผ่าน" />
@@ -373,7 +481,7 @@ function RosterSheets({ party, members = [], targetCount = 29, scale = 1 }) {
         <h1 className="app-a4-title app-a4-roster-title">บัญชีรายชื่อคณะกรรมการสภานักเรียน ปีการศึกษา ๒๕๗๐</h1>
         <div className="app-a4-row" style={{ marginBottom: 6 }}>
           <span className="app-a4-lbl">ชื่อพรรค</span>
-          <span className="app-a4-fill" style={{ flex: 1 }}>{partyNameThai}</span>
+          <span className="app-a4-fill" style={{ flex: 1, ...fitTextStyle(partyNameThai, 64, 10) }}>{partyNameThai}</span>
         </div>
 
         {page1Slots.map((m, idx) => (

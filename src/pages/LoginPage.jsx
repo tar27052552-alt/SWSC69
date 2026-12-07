@@ -12,6 +12,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const applyUrl = `${import.meta.env.BASE_URL || '/'}apply/`;
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -205,6 +206,72 @@ export default function LoginPage() {
             </button>
           </form>}
         </div>
+
+        {/* Term 70 M.4 Recruitment Callout (Purple-Gold) */}
+        {!mustChangePassword && (
+          <div
+            style={{
+              marginTop: 16,
+              background: 'linear-gradient(135deg, #faf5ff 0%, #fffbeb 100%)',
+              border: '1.5px solid #e9d5ff',
+              borderRadius: 18,
+              padding: '14px 16px',
+              boxShadow: '0 10px 24px -12px rgba(107, 33, 168, 0.18)'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <span
+                style={{
+                  background: 'linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)',
+                  color: '#92400e',
+                  border: '1px solid #f59e0b',
+                  borderRadius: 999,
+                  padding: '2px 9px',
+                  fontSize: 11,
+                  fontWeight: 800,
+                  letterSpacing: '0.01em'
+                }}
+              >
+                รับสมัคร รุ่น 70
+              </span>
+              <span style={{ fontSize: 13, fontWeight: 800, color: '#4a1270' }}>
+                สำหรับน้อง ม.4 ที่มาสมัครสภานักเรียน
+              </span>
+            </div>
+
+            <p style={{ margin: '0 0 11px', fontSize: 12.25, lineHeight: 1.55, color: '#5b4d6e', fontWeight: 500 }}>
+              น้อง ม.4 ที่ต้องการสมัครสภานักเรียน รุ่น 70 ไม่ต้องใช้รหัสผ่านหน้านี้ (หน้านี้สำหรับกรรมการสภาฯ ปัจจุบัน)
+            </p>
+
+            <a
+              href={applyUrl}
+              id="login-go-to-apply"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                width: '100%',
+                padding: '10px 14px',
+                borderRadius: 12,
+                background: 'linear-gradient(135deg, #4a1270 0%, #6b21a8 100%)',
+                border: '1px solid rgba(251, 191, 36, 0.5)',
+                boxShadow: '0 4px 12px rgba(107, 33, 168, 0.22)',
+                color: '#fffbeb',
+                textDecoration: 'none',
+                fontSize: 12.5,
+                fontWeight: 700,
+                lineHeight: 1.45,
+                touchAction: 'manipulation'
+              }}
+            >
+              <span>ไปหน้ารับสมัครสภานักเรียน รุ่น 70 (ล็อกอินด้วยเมล @sappha.ac.th)</span>
+              <span aria-hidden="true" style={{ color: '#fbbf24', fontSize: 16, fontWeight: 800, flexShrink: 0 }}>
+                →
+              </span>
+            </a>
+          </div>
+        )}
 
         {/* Footer Text */}
         <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11.5, color: '#94a3b8', fontWeight: 500 }}>
