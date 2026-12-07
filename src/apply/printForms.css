@@ -258,6 +258,17 @@
   justify-content: center;
   text-align: center;
 }
+.app-a4-fill:has(.app-a4-fill-inner).app-a4-fill-center {
+  justify-content: flex-start;
+}
+.app-a4-fill-inner {
+  display: inline-block;
+  white-space: nowrap;
+  line-height: 1.15;
+}
+.app-a4-fill-center .app-a4-fill-inner {
+  margin: 0 auto;
+}
 .app-a4-doc-tag {
   text-align: right;
   font-size: 14px;

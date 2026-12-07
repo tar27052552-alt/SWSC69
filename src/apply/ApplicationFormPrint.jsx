@@ -53,14 +53,54 @@ function estimateVisualWidth(text) {
   return width;
 }
 
-function fitTextStyle(text, maxUnitsAt14px, minFontPx = 9.5) {
-  const width = estimateVisualWidth(text);
-  if (!width || width <= maxUnitsAt14px) return undefined;
-  const fontSize = Math.max(minFontPx, Math.floor((14 * (maxUnitsAt14px / width)) * 2) / 2);
-  return {
-    fontSize: `${fontSize}px`,
-    letterSpacing: fontSize <= 11.5 ? '-0.2px' : undefined,
-  };
+function FitFill({ children, center = false, minFontPx = 7.5, baseFontPx = 14, className = '', style }) {
+  const boxRef = useRef(null);
+  const textRef = useRef(null);
+  const text = children ?? '';
+
+  useEffect(() => {
+    const fit = () => {
+      const box = boxRef.current;
+      const span = textRef.current;
+      if (!box || !span) return;
+      span.style.fontSize = `${baseFontPx}px`;
+      span.style.letterSpacing = '';
+      const available = box.clientWidth - 6;
+      if (available <= 0) return;
+      let size = baseFontPx;
+      while (span.scrollWidth > available && size > minFontPx) {
+        size = Math.max(minFontPx, Number((size - 0.5).toFixed(1)));
+        span.style.fontSize = `${size}px`;
+        if (size <= 11.5) span.style.letterSpacing = '-0.2px';
+      }
+    };
+    fit();
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!cancelled) fit();
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeprint', fit);
+    }
+    return () => {
+      cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeprint', fit);
+      }
+    };
+  }, [text, baseFontPx, minFontPx]);
+
+  return (
+    <span
+      ref={boxRef}
+      className={`app-a4-fill${center ? ' app-a4-fill-center' : ''}${className ? ` ${className}` : ''}`}
+      style={style}
+    >
+      <span ref={textRef} className="app-a4-fill-inner">{text}</span>
+    </span>
+  );
 }
 
 function segmentWords(text) {
@@ -174,16 +214,11 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
   const posVisualWidth = estimateVisualWidth(positionLabelThai);
   const partyFlex = Math.max(1.05, Math.min(2.3, (partyVisualWidth + 4) / Math.max(posVisualWidth + 4, 14)));
   const posFlex = Math.max(0.95, Math.min(1.8, (posVisualWidth + 4) / Math.max(partyVisualWidth + 4, 14)));
-  const totalPartyPosFlex = partyFlex + posFlex;
-  const partyRowUnits = 60 * (partyFlex / totalPartyPosFlex);
-  const posRowUnits = 60 * (posFlex / totalPartyPosFlex);
-  const partyRowStyle = fitTextStyle(partyNameThai, partyRowUnits, 9.5);
-  const posRowStyle = fitTextStyle(positionLabelThai, posRowUnits, 9.5);
   const rawExperienceThai = toThaiDigits(member?.experience || '');
   const { line1: expLine1, line2: expLine2, style: expStyle } = splitExperienceText(rawExperienceThai);
+  const expBaseFontPx = expStyle?.fontSize ? parseFloat(expStyle.fontSize) : 14;
   const guardianName = member?.guardian_name || '';
   const guardianCommentThai = toThaiDigits(member?.guardian_comment || '');
-  const guardianCommentStyle = fitTextStyle(guardianCommentThai, 28, 9.5);
   const isGuardianApproved = hasOnlineGuardianConsent(member);
   const c14 = (member?.clause14_checks && typeof member.clause14_checks === 'object') ? member.clause14_checks : {};
   const c14Page1Items = CLAUSE_14_ITEMS.slice(0, 7);
@@ -216,9 +251,9 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
         <div className="app-a4-lines">
           <div className="app-a4-row">
             <span className="app-a4-lbl">ชื่อ-สกุล</span>
-            <span className="app-a4-fill" style={{ flex: 2.6 }}>{fullName}</span>
+            <FitFill style={{ flex: 2.6 }}>{fullName}</FitFill>
             <span className="app-a4-lbl">ชื่อเล่น</span>
-            <span className="app-a4-fill" style={{ flex: 0.95 }}>{member?.nickname || ''}</span>
+            <FitFill style={{ flex: 0.95 }}>{member?.nickname || ''}</FitFill>
           </div>
 
           <div className="app-a4-row">
@@ -227,57 +262,48 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
             <span className="app-a4-lbl">ระดับชั้น ม.๔/</span>
             <span className="app-a4-fill app-a4-fill-center" style={{ flex: '0 0 9mm' }}>{roomNo}</span>
             <span className="app-a4-lbl">แผนการเรียน</span>
-            <span
-              className="app-a4-fill"
-              style={{
-                flex: 1,
-                fontSize: studyPlanText.length > 46 ? '10.5px' : studyPlanText.length > 30 ? '12px' : undefined,
-                letterSpacing: studyPlanText.length > 46 ? '-0.2px' : undefined,
-              }}
-            >
-              {studyPlanText}
-            </span>
+            <FitFill style={{ flex: 1 }}>{studyPlanText}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">ผลการเรียนเฉลี่ยภาคเรียนที่ผ่านมา</span>
             <span className="app-a4-fill app-a4-fill-center" style={{ flex: '0 0 15mm' }}>{gpaxStr}</span>
             <span className="app-a4-lbl">(แนบใบ ปพ.๖) วัน/เดือน/ปีเกิด</span>
-            <span className="app-a4-fill" style={{ flex: 1 }}>{birthStr}</span>
+            <FitFill style={{ flex: 1 }}>{birthStr}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">อายุ</span>
             <span className="app-a4-fill" style={{ flex: 0.45, textAlign: 'center' }}>{ageStr}</span>
             <span className="app-a4-lbl">ปี สัญชาติ</span>
-            <span className="app-a4-fill" style={{ flex: 1.05 }}>{member?.nationality || 'ไทย'}</span>
+            <FitFill style={{ flex: 1.05 }}>{member?.nationality || 'ไทย'}</FitFill>
             <span className="app-a4-lbl">ศาสนา</span>
-            <span className="app-a4-fill" style={{ flex: 1.25 }}>{member?.religion || 'พุทธ'}</span>
+            <FitFill style={{ flex: 1.25 }}>{member?.religion || 'พุทธ'}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">เบอร์โทรศัพท์</span>
-            <span className="app-a4-fill" style={{ flex: 1 }}>{phoneThai}</span>
+            <FitFill style={{ flex: 1 }}>{phoneThai}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">E-mail</span>
-            <span className="app-a4-fill" style={{ flex: 1 }}>{member?.email || ''}</span>
+            <FitFill style={{ flex: 1 }}>{member?.email || ''}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">พรรค</span>
-            <span className="app-a4-fill" style={{ flex: partyFlex, ...partyRowStyle }}>{partyNameThai}</span>
+            <FitFill style={{ flex: partyFlex }}>{partyNameThai}</FitFill>
             <span className="app-a4-lbl">ดำรงตำแหน่ง</span>
-            <span className="app-a4-fill" style={{ flex: posFlex, ...posRowStyle }}>{positionLabelThai}</span>
+            <FitFill style={{ flex: posFlex }}>{positionLabelThai}</FitFill>
           </div>
 
           <div className="app-a4-row">
             <span className="app-a4-lbl">ประสบการณ์หรือผลงาน (ถ้ามี)</span>
-            <span className="app-a4-fill" style={{ flex: 1, ...expStyle }}>{expLine1}</span>
+            <FitFill baseFontPx={expBaseFontPx} style={{ flex: 1 }}>{expLine1}</FitFill>
           </div>
           <div className="app-a4-row">
-            <span className="app-a4-fill" style={{ flex: 1, ...expStyle }}>{expLine2}</span>
+            <FitFill baseFontPx={expBaseFontPx} style={{ flex: 1 }}>{expLine2}</FitFill>
           </div>
         </div>
 
@@ -289,7 +315,7 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
             </div>
             <div className="app-a4-row">
               <span className="app-a4-lbl">ความคิดเห็น</span>
-              <span className="app-a4-fill" style={{ flex: 1, ...guardianCommentStyle }}>{guardianCommentThai}</span>
+              <FitFill style={{ flex: 1 }}>{guardianCommentThai}</FitFill>
             </div>
           </div>
 
@@ -305,7 +331,7 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
               </div>
               <div className="app-a4-sig-row">
                 <span>(</span>
-                <span className="app-a4-fill app-a4-fill-center" style={{ width: '48mm' }}>{fullName}</span>
+                <FitFill center style={{ width: '48mm' }}>{fullName}</FitFill>
                 <span>)</span>
               </div>
               <div>ผู้สมัคร</div>
@@ -322,7 +348,7 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
               </div>
               <div className="app-a4-sig-row">
                 <span>(</span>
-                <span className="app-a4-fill app-a4-fill-center" style={{ width: '48mm' }}>{guardianName}</span>
+                <FitFill center style={{ width: '48mm' }}>{guardianName}</FitFill>
                 <span>)</span>
               </div>
               <div>ผู้ปกครอง</div>
@@ -368,14 +394,11 @@ function SingleApplicationSheet({ member, party, photoData, attachments = [], sc
         <div className="app-a4-navy-bar">ผลการตรวจสอบคุณสมบัติทั้งหมด</div>
 
         <div className="app-a4-c14-overall">
-          <div className="app-a4-row" style={{ paddingLeft: '12mm' }}>
+          <div className="app-a4-row" style={{ paddingLeft: partyVisualWidth > 26 ? '3mm' : '12mm' }}>
             <span style={{ whiteSpace: 'nowrap' }}>เป็นผู้สมัครคณะกรรมการสภานักเรียน ปีการศึกษา ๒๕๗๐ พรรค</span>
-            <span
-              className="app-a4-fill app-a4-fill-center"
-              style={{ flex: 1, fontWeight: 700, ...fitTextStyle(partyNameThai, 28, 9.5) }}
-            >
+            <FitFill center minFontPx={7} style={{ flex: 1, fontWeight: 700 }}>
               {partyNameThai}
-            </span>
+            </FitFill>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12mm', flexWrap: 'wrap' }}>
             <CheckMarkBox checked={c14.overall === 'pass'} label="ผ่าน" />
@@ -481,22 +504,22 @@ function RosterSheets({ party, members = [], targetCount = 29, scale = 1 }) {
         <h1 className="app-a4-title app-a4-roster-title">บัญชีรายชื่อคณะกรรมการสภานักเรียน ปีการศึกษา ๒๕๗๐</h1>
         <div className="app-a4-row" style={{ marginBottom: 6 }}>
           <span className="app-a4-lbl">ชื่อพรรค</span>
-          <span className="app-a4-fill" style={{ flex: 1, ...fitTextStyle(partyNameThai, 64, 10) }}>{partyNameThai}</span>
+          <FitFill style={{ flex: 1 }}>{partyNameThai}</FitFill>
         </div>
 
         {page1Slots.map((m, idx) => (
           <div key={idx} className="app-a4-roster-item">
             <div className="app-a4-row">
               <span className="app-a4-lbl app-a4-roster-lbl">{toThaiDigits(idx + 1)}. ชื่อ-สกุล</span>
-              <span className="app-a4-fill" style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</span>
+              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</FitFill>
               <span className="app-a4-lbl app-a4-roster-lbl">ชื่อเล่น</span>
-              <span className="app-a4-fill" style={{ flex: 0.85 }}>{m?.nickname || ''}</span>
+              <FitFill style={{ flex: 0.85 }}>{m?.nickname || ''}</FitFill>
             </div>
             <div className="app-a4-row app-a4-roster-sub">
               <span className="app-a4-lbl app-a4-roster-lbl">ระดับชั้น ม.๔/</span>
               <span className="app-a4-fill" style={{ flex: 0.35 }}>{m ? toThaiDigits(extractRoomNumber(m.classroom)) : ''}</span>
               <span className="app-a4-lbl app-a4-roster-lbl">ดำรงตำแหน่ง/ฝ่าย</span>
-              <span className="app-a4-fill" style={{ flex: 2 }}>{toThaiDigits(m?.position_label || '')}</span>
+              <FitFill style={{ flex: 2 }}>{toThaiDigits(m?.position_label || '')}</FitFill>
             </div>
           </div>
         ))}
@@ -511,15 +534,15 @@ function RosterSheets({ party, members = [], targetCount = 29, scale = 1 }) {
           <div key={idx + 14} className="app-a4-roster-item">
             <div className="app-a4-row">
               <span className="app-a4-lbl app-a4-roster-lbl">{toThaiDigits(idx + 15)}. ชื่อ-สกุล</span>
-              <span className="app-a4-fill" style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</span>
+              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</FitFill>
               <span className="app-a4-lbl app-a4-roster-lbl">ชื่อเล่น</span>
-              <span className="app-a4-fill" style={{ flex: 0.85 }}>{m?.nickname || ''}</span>
+              <FitFill style={{ flex: 0.85 }}>{m?.nickname || ''}</FitFill>
             </div>
             <div className="app-a4-row app-a4-roster-sub">
               <span className="app-a4-lbl app-a4-roster-lbl">ระดับชั้น ม.๔/</span>
               <span className="app-a4-fill" style={{ flex: 0.35 }}>{m ? toThaiDigits(extractRoomNumber(m.classroom)) : ''}</span>
               <span className="app-a4-lbl app-a4-roster-lbl">ดำรงตำแหน่ง/ฝ่าย</span>
-              <span className="app-a4-fill" style={{ flex: 2 }}>{toThaiDigits(m?.position_label || '')}</span>
+              <FitFill style={{ flex: 2 }}>{toThaiDigits(m?.position_label || '')}</FitFill>
             </div>
           </div>
         ))}
