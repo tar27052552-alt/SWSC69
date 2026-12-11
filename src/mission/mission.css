@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+:root {
+  --royal-950: #0a1430;
+  --royal-900: #0f1e45;
+  --royal-800: #172c66;
+  --royal-700: #1e3a8a;
+  --royal-600: #2548a8;
+  --royal-100: #e8eefc;
+  --gold-600: #b45309;
+  --gold-500: #d97706;
+  --gold-400: #f59e0b;
+  --gold-300: #fbbf24;
+  --gold-200: #fde68a;
+  --gold-100: #fef3c7;
+  --mission-bg: #f4f7fc;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: 'Prompt', 'Kanit', 'Sarabun', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--mission-bg);
+    background-image: radial-gradient(circle at top right, rgba(251, 191, 36, 0.08), transparent 45%),
+      radial-gradient(circle at bottom left, rgba(30, 58, 138, 0.07), transparent 50%);
+    color: #0f172a;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+.royal-surface {
+  background: linear-gradient(135deg, var(--royal-950) 0%, var(--royal-900) 52%, var(--royal-700) 100%);
+  position: relative;
+}
+
+.royal-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url('data:image/svg+xml;utf8,<svg width="80" height="80" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><path d="M40 0 L80 40 L40 80 L0 40 Z" fill="none" stroke="rgba(251,191,36,0.06)" stroke-width="1"/></svg>');
+  background-size: 80px 80px;
+  pointer-events: none;
+}
+
+.royal-gold-gradient {
+  background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 55%, #d97706 100%);
+}
+
+.royal-gold-text {
+  background: linear-gradient(135deg, #fde68a 0%, #fbbf24 55%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes missionShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.animate-mission-shake {
+  animation: missionShake 0.35s ease-in-out;
+}
+
+@keyframes missionToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.animate-mission-toast {
+  animation: missionToastIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes missionFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-mission-fade-up {
+  animation: missionFadeUp 0.25s ease-out forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

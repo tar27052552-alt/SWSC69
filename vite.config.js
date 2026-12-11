@@ -31,6 +31,7 @@ export default defineConfig({
         learn: resolve('./learn/index.html'),
         portfolios: resolve('./portfolios/index.html'),
         apply: resolve('./apply/index.html'),
+        mission: resolve('./mission/index.html'),
       },
     },
   },

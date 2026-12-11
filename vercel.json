@@ -15,6 +15,7 @@
     { "source": "/portfolios/:path*", "destination": "/portfolios/index.html" },
     { "source": "/admin/:path*", "destination": "/admin/index.html" },
     { "source": "/learn/:path*", "destination": "/learn/index.html" },
+    { "source": "/mission/:path*", "destination": "/mission/index.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
