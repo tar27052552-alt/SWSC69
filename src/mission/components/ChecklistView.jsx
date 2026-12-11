@@ -105,7 +105,7 @@ function SeniorMissionRow({
       </div>
 
       {/* Inline Senior Name / Note Input */}
-      <div className="mt-3 pt-3 border-t border-slate-200/70 flex items-center gap-2">
+      <div className="mt-3 pt-3 border-t border-slate-200/70 flex items-stretch gap-2">
         <input
           type="text"
           value={currentValue}
@@ -117,14 +117,14 @@ function SeniorMissionRow({
               e.currentTarget.blur();
             }
           }}
-          placeholder="บันทึกชื่อพี่ / หมายเหตุ (เช่น พี่บาส ม.6/1)"
-          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/15 outline-none text-sm text-slate-800 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-500"
+          placeholder="ชื่อพี่ / หมายเหตุ (เช่น พี่บาส ม.6/1)"
+          className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/15 outline-none text-base sm:text-sm text-slate-800 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-500"
         />
         <button
           type="button"
           disabled={disabled || !isDirty}
           onClick={commitNote}
-          className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition-all ${
+          className={`px-3 sm:px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 shrink-0 transition-all ${
             justSaved
               ? 'bg-emerald-500 text-white'
               : isDirty && !disabled
@@ -134,12 +134,12 @@ function SeniorMissionRow({
         >
           {justSaved ? (
             <>
-              <CheckCircle2 className="w-4 h-4" />
-              <span>บันทึกแล้ว</span>
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>แล้ว</span>
             </>
           ) : (
             <>
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4 shrink-0" />
               <span>บันทึก</span>
             </>
           )}
@@ -212,58 +212,55 @@ export default function ChecklistView({
 
   return (
     <div className="space-y-6">
-      {/* Sticky Mini Score Summary */}
-      <div className="sticky top-[62px] z-20 -mx-1 px-1 pt-1">
-        <div className="royal-surface rounded-2xl p-4 text-white shadow-lg border border-amber-400/40 overflow-hidden">
+      {/* Sticky Mini Score Summary (compact on mobile) */}
+      <div className="sticky top-[56px] sm:top-[62px] z-20 pt-0.5">
+        <div className="royal-surface rounded-2xl p-3 sm:p-4 text-white shadow-lg border border-amber-400/40 overflow-hidden">
           <div className="relative z-10">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className="w-4 h-4 rounded-full ring-2 ring-white/50 shrink-0"
+                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full ring-2 ring-white/50 shrink-0"
                   style={{ backgroundColor: group.color || '#2563eb' }}
                 />
-                <h2 className="font-extrabold text-base sm:text-lg truncate">
+                <h2 className="font-extrabold text-sm sm:text-lg truncate">
                   {group.name}
                 </h2>
               </div>
 
-              <div className="text-right shrink-0">
-                <div className="text-[11px] text-amber-200/90 font-medium leading-none">
-                  คะแนนรวมทั้งหมด
-                </div>
-                <div className="text-2xl sm:text-3xl font-extrabold text-amber-300 leading-tight tabular-nums">
+              <div className="text-right shrink-0 flex items-baseline gap-1">
+                <span className="text-xl sm:text-3xl font-extrabold text-amber-300 leading-none tabular-nums">
                   {totalPoints.toLocaleString()}
-                  <span className="text-xs font-semibold text-amber-200/80 ml-1">
-                    คะแนน
-                  </span>
-                </div>
+                </span>
+                <span className="text-[11px] sm:text-xs font-semibold text-amber-200/85">
+                  คะแนน
+                </span>
               </div>
             </div>
 
             {/* Breakdown Row */}
-            <div className="grid grid-cols-3 gap-2 mt-3">
-              <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-1.5 text-center backdrop-blur-xs">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 mt-2 sm:mt-3">
+              <div className="rounded-xl bg-white/10 border border-white/10 px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-center min-w-0">
                 <div className="text-[10px] sm:text-[11px] text-blue-100/80 truncate">
-                  ภารกิจเสริม ({bonusDoneCount}/{BONUS_MISSIONS.length})
+                  เสริม {bonusDoneCount}/{BONUS_MISSIONS.length}
                 </div>
-                <div className="text-sm sm:text-base font-bold text-white tabular-nums">
+                <div className="text-xs sm:text-base font-bold text-white tabular-nums">
                   {bonusPoints.toLocaleString()}
                 </div>
               </div>
-              <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-1.5 text-center backdrop-blur-xs">
+              <div className="rounded-xl bg-white/10 border border-white/10 px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-center min-w-0">
                 <div className="text-[10px] sm:text-[11px] text-blue-100/80 truncate">
-                  ตามหาพี่ ({seniorDoneCount}/{SENIOR_MISSIONS.length})
+                  หาพี่ {seniorDoneCount}/{SENIOR_MISSIONS.length}
                 </div>
-                <div className="text-sm sm:text-base font-bold text-white tabular-nums">
+                <div className="text-xs sm:text-base font-bold text-white tabular-nums">
                   {seniorPoints.toLocaleString()}
                 </div>
               </div>
-              <div className="rounded-xl bg-white/10 border border-white/10 px-2.5 py-1.5 text-center backdrop-blur-xs">
+              <div className="rounded-xl bg-white/10 border border-white/10 px-1.5 sm:px-2.5 py-1 sm:py-1.5 text-center min-w-0">
                 <div className="text-[10px] sm:text-[11px] text-blue-100/80 truncate">
-                  ภารกิจพิเศษ
+                  พิเศษ
                 </div>
                 <div
-                  className={`text-sm sm:text-base font-bold tabular-nums ${
+                  className={`text-xs sm:text-base font-bold tabular-nums ${
                     specialPoints < 0 ? 'text-rose-300' : 'text-amber-300'
                   }`}
                 >
@@ -273,19 +270,16 @@ export default function ChecklistView({
             </div>
 
             {/* Progress Bar */}
-            <div className="mt-3">
-              <div className="flex items-center justify-between text-[11px] text-blue-100/80 mb-1">
-                <span>ความคืบหน้าภารกิจหลัก</span>
-                <span className="font-bold text-amber-300">
-                  {totalDoneMissions}/{totalMissions} ข้อ ({progressPct}%)
-                </span>
-              </div>
-              <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden">
+            <div className="mt-2 sm:mt-3 flex items-center gap-2">
+              <div className="h-1.5 sm:h-2 flex-1 rounded-full bg-white/15 overflow-hidden">
                 <div
                   className="h-full rounded-full royal-gold-gradient transition-all duration-300"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
+              <span className="text-[10px] sm:text-[11px] font-bold text-amber-300 shrink-0 tabular-nums">
+                {totalDoneMissions}/{totalMissions} ({progressPct}%)
+              </span>
             </div>
           </div>
         </div>
@@ -313,7 +307,7 @@ export default function ChecklistView({
         </div>
 
         {/* Search & Filter Controls */}
-        <div className="p-3.5 sm:p-4 bg-slate-50/80 border-b border-slate-200/80 space-y-3">
+        <div className="p-3 sm:p-4 bg-slate-50/80 border-b border-slate-200/80 space-y-2.5">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -321,21 +315,21 @@ export default function ChecklistView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ค้นหาชื่อภารกิจ, เลขข้อ หรือคะแนน..."
-              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/15 outline-none text-sm text-slate-800 placeholder:text-slate-400"
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white border border-slate-200 focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/15 outline-none text-base sm:text-sm text-slate-800 placeholder:text-slate-400"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
                 aria-label="ล้างคำค้นหา"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {[
               { id: 'all', label: `ทั้งหมด (${BONUS_MISSIONS.length})` },
               {
@@ -350,7 +344,7 @@ export default function ChecklistView({
                   key={pill.id}
                   type="button"
                   onClick={() => setFilter(pill.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                     active
                       ? 'bg-[#0f1e45] text-amber-300 shadow-xs'
                       : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
@@ -391,7 +385,7 @@ export default function ChecklistView({
                   onClick={() =>
                     onToggleMission(mission.id, !isDone, record?.note ?? '')
                   }
-                  className={`w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center gap-3.5 text-left transition-colors ${
+                  className={`w-full px-3 py-3 sm:px-5 sm:py-4 flex items-center gap-3 text-left transition-colors ${
                     isDone
                       ? 'bg-emerald-50/60 hover:bg-emerald-50'
                       : 'bg-white hover:bg-slate-50/90'
@@ -399,7 +393,7 @@ export default function ChecklistView({
                 >
                   {/* Number Badge */}
                   <span
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 tabular-nums ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 tabular-nums ${
                       isDone
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-[#e8eefc] text-[#1e3a8a]'
@@ -411,7 +405,7 @@ export default function ChecklistView({
                   {/* Title & Points */}
                   <div className="flex-1 min-w-0">
                     <p
-                      className={`text-sm sm:text-[15px] font-medium leading-snug ${
+                      className={`text-sm sm:text-[15px] font-medium leading-snug break-words ${
                         isDone
                           ? 'text-emerald-900/80 line-through decoration-emerald-400/70'
                           : 'text-slate-800'

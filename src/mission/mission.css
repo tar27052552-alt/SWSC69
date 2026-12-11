@@ -20,6 +20,8 @@
   html {
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+    max-width: 100%;
   }
 
   body {
@@ -31,10 +33,16 @@
     min-height: 100vh;
     min-height: 100dvh;
     overflow-x: hidden;
+    max-width: 100%;
     -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: contain;
   }
 
-  button {
+  button,
+  [role='button'],
+  input,
+  select,
+  textarea {
     touch-action: manipulation;
   }
 }
@@ -62,6 +70,14 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 @keyframes missionShake {
