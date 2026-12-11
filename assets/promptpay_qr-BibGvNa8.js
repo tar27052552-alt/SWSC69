@@ -1,0 +1,1 @@
+var e=`/SWSC69/assets/promptpay_qr-BG4QmZK7.png`;export{e as t};
