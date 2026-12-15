@@ -1030,6 +1030,15 @@ Deno.serve(async (req) => {
           updated_at: new Date().toISOString(),
         };
 
+        if (body.prefix !== undefined) {
+          const cleanPrefix = String(body.prefix || '').trim().slice(0, 30);
+          if (cleanPrefix) patch.prefix = cleanPrefix;
+        }
+        if (body.full_name !== undefined) {
+          const cleanFullName = String(body.full_name || '').trim().slice(0, 160);
+          if (!cleanFullName) return fail('กรุณาระบุชื่อ-นามสกุลผู้สมัคร');
+          patch.full_name = cleanFullName;
+        }
         if (body.nickname !== undefined) patch.nickname = String(body.nickname || '').trim().slice(0, 60);
         if (body.study_plan !== undefined) patch.study_plan = String(body.study_plan || '').trim().slice(0, 120);
         if (body.nationality !== undefined) patch.nationality = String(body.nationality || 'ไทย').trim().slice(0, 60);
@@ -1069,6 +1078,19 @@ Deno.serve(async (req) => {
           .select('*')
           .single();
         if (updErr) throw updErr;
+
+        // Keep official M.4 eligible roster synced when admin corrects prefix/full_name
+        if ((patch.prefix !== undefined || patch.full_name !== undefined) && existing.student_id) {
+          const rosterPatch: Record<string, unknown> = {};
+          if (patch.prefix !== undefined) rosterPatch.prefix = patch.prefix;
+          if (patch.full_name !== undefined) rosterPatch.full_name = patch.full_name;
+          await admin
+            .from('recruitment_eligible_students')
+            .update(rosterPatch)
+            .eq('academic_year', ACADEMIC_YEAR)
+            .eq('student_id', existing.student_id);
+        }
+
         return jsonResponse({ member: updated });
       }
 
@@ -1559,12 +1581,6 @@ Deno.serve(async (req) => {
           patch.doc_consent_path = body.doc_consent_path.trim() || null;
           if (patch.doc_consent_path !== target.doc_consent_path) patch.doc_consent_status = 'pending';
         }
-        if (typeof body.photo_path === 'string') {
-          if (!isValidMemberStoragePath(body.photo_path, myParty.id, target.id)) {
-            return fail('เส้นทางไฟล์รูปถ่ายชุดนักเรียนไม่ถูกต้อง', 403);
-          }
-          patch.photo_path = body.photo_path.trim() || null;
-        }
 
         const { error } = await admin.from('recruitment_members').update(patch).eq('id', target.id);
         if (error) {
@@ -1650,18 +1666,13 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'get_upload_url') {
+      if (!isPartyEditable) return fail('ไม่สามารถอัปโหลดเอกสารหลังส่งใบสมัครแล้วได้', 409);
       const targetId = String(body.memberId || existingMember.id);
       const docType = String(body.docType || '');
       const mimeType = String(body.mimeType || '');
+      if (docType === 'photo') return fail('การอัปโหลดรูปถ่าย 1.5 นิ้วดำเนินการโดยแอดมินสภานักเรียนเท่านั้น', 403);
       if (!isUuid(targetId) || !ALLOWED_DOC_TYPES.has(docType)) return fail('ประเภทเอกสารไม่ถูกต้อง');
-      if (docType === 'photo') {
-        if (!ALLOWED_PHOTO_MIME_TYPES.has(mimeType)) {
-          return fail('รูปถ่ายชุดนักเรียนรองรับเฉพาะไฟล์ JPG, PNG หรือ WebP เท่านั้น');
-        }
-      } else {
-        if (!isPartyEditable) return fail('ไม่สามารถอัปโหลดเอกสารหลังส่งใบสมัครแล้วได้', 409);
-        if (!ALLOWED_MIME_TYPES.has(mimeType)) return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
-      }
+      if (!ALLOWED_MIME_TYPES.has(mimeType)) return fail('รองรับเฉพาะไฟล์ JPG, PNG, WebP หรือ PDF เท่านั้น');
       if (targetId !== existingMember.id) return fail('สมาชิกแต่ละคนต้องอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น', 403);
 
       const { data: target } = await admin
@@ -1671,11 +1682,7 @@ Deno.serve(async (req) => {
         .eq('party_id', myParty.id)
         .maybeSingle();
       if (!target) return fail('ไม่พบสมาชิกในพรรคนี้', 404);
-      if (docType === 'photo') {
-        if (target.member_status === 'approved') {
-          return fail('ใบสมัครนี้ได้รับการอนุมัติแล้ว ไม่สามารถเปลี่ยนรูปถ่ายได้', 409);
-        }
-      } else if (isMemberLocked(target)) {
+      if (isMemberLocked(target)) {
         return fail('ใบสมัครนี้ถูกยืนยันส่งและล็อกแล้ว ไม่สามารถอัปโหลดเอกสารเพิ่มได้', 409);
       }
 
@@ -1684,42 +1691,6 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
       if (error) throw error;
       return jsonResponse({ path, token: data.token, signedUrl: data.signedUrl });
-    }
-
-    if (action === 'save_member_photo') {
-      const targetId = String(body.memberId || existingMember.id);
-      const photoPath = String(body.photo_path || '').trim();
-      if (!isUuid(targetId) || targetId !== existingMember.id) {
-        return fail('สมาชิกแต่ละคนต้องอัปโหลดรูปถ่ายด้วยบัญชีของตนเองเท่านั้น', 403);
-      }
-      if (!photoPath || !isValidMemberStoragePath(photoPath, myParty.id, targetId)) {
-        return fail('เส้นทางไฟล์รูปถ่ายชุดนักเรียนไม่ถูกต้อง', 403);
-      }
-      if (existingMember.member_status === 'approved') {
-        return fail('ใบสมัครนี้ได้รับการอนุมัติแล้ว ไม่สามารถเปลี่ยนรูปถ่ายได้', 409);
-      }
-
-      const prevPhotoPath = existingMember.photo_path;
-      const { error } = await admin
-        .from('recruitment_members')
-        .update({ photo_path: photoPath, updated_at: new Date().toISOString() })
-        .eq('id', targetId)
-        .eq('party_id', myParty.id);
-      if (error) throw error;
-
-      if (prevPhotoPath && prevPhotoPath !== photoPath && isValidMemberStoragePath(prevPhotoPath, myParty.id, targetId)) {
-        await admin.storage.from(BUCKET).remove([prevPhotoPath]).catch(() => {});
-      }
-
-      const [state, photo] = await Promise.all([
-        loadMyState(),
-        resolveStudentPhoto(admin, {
-          studentId: String(existingMember.student_id || ''),
-          classroom: String(existingMember.classroom || ''),
-          photoPath,
-        }),
-      ]);
-      return jsonResponse({ ...state, photo });
     }
 
     if (action === 'verify_doc') {

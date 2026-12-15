@@ -308,6 +308,8 @@ export default function RecruitmentAdminPage() {
 
   const openAdminEdit = (member) => {
     setAdminEditDraft({
+      prefix: member.prefix || 'นาย',
+      full_name: member.full_name || '',
       nickname: member.nickname || '',
       study_plan: member.study_plan || '',
       gpax: member.gpax !== null && member.gpax !== undefined ? Number(member.gpax).toFixed(2) : '',
@@ -1398,8 +1400,21 @@ export default function RecruitmentAdminPage() {
                       }}
                     >
                       <div style={{ gridColumn: '1 / -1', fontSize: 11.5, color: '#6b21a8', fontWeight: 600 }}>
-                        แก้ไขข้อมูลแทนผู้สมัคร (ชื่อ-สกุล / รหัส / ห้อง ล็อกตามรายชื่อ ม.4)
+                        แก้ไขข้อมูลแทนผู้สมัคร (การแก้คำนำหน้าและชื่อ-สกุล จะซิงก์รายชื่อ ม.4 อัตโนมัติ)
                       </div>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>คำนำหน้า</span>
+                        <select className="rec-input" value={adminEditDraft.prefix} onChange={(e) => setAdminEditDraft((p) => ({ ...p, prefix: e.target.value }))}>
+                          <option value="นาย">นาย</option>
+                          <option value="นางสาว">นางสาว</option>
+                          <option value="เด็กชาย">เด็กชาย</option>
+                          <option value="เด็กหญิง">เด็กหญิง</option>
+                        </select>
+                      </label>
+                      <label style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <span>ชื่อ-นามสกุล</span>
+                        <input className="rec-input" value={adminEditDraft.full_name} onChange={(e) => setAdminEditDraft((p) => ({ ...p, full_name: e.target.value }))} required />
+                      </label>
                       <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                         <span>ชื่อเล่น</span>
                         <input className="rec-input" value={adminEditDraft.nickname} onChange={(e) => setAdminEditDraft((p) => ({ ...p, nickname: e.target.value }))} />
