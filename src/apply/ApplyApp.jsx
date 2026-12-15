@@ -14,7 +14,7 @@ import { loadMemberAttachmentPages } from './docPageRenderer';
 import GoogleSignInModal from './GoogleSignInModal';
 import { LoadingOverlay, LoadingScreen } from './LoadingState';
 import SignaturePad from './SignaturePad';
-import { calculateAge } from './thaiDateUtils';
+import { calculateAge, resolvePrefixByAge } from './thaiDateUtils';
 import {
   ACADEMIC_YEAR,
   ALLOWED_EMAIL_DOMAIN,
@@ -273,7 +273,7 @@ export default function ApplyApp() {
         const resolvedRoom = data.myMember.classroom || data.eligibleStudent?.classroom || 'ม.4/1';
         const baseForm = {
           memberId: data.myMember.id,
-          prefix: data.myMember.prefix || data.eligibleStudent?.prefix || 'นาย',
+          prefix: resolvePrefixByAge(data.myMember.prefix || data.eligibleStudent?.prefix || 'นาย', data.myMember.birth_date),
           full_name: data.myMember.full_name || data.eligibleStudent?.full_name || '',
           nickname: data.myMember.nickname || '',
           student_id: data.myMember.student_id || data.eligibleStudent?.student_id || extractStudentIdFromEmail(data.myMember.email),

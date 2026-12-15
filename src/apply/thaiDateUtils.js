@@ -29,3 +29,14 @@ export function calculateAge(isoDate) {
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) age -= 1;
   return age >= 0 && age < 100 ? String(age) : '';
 }
+
+export function resolvePrefixByAge(prefix, isoBirthDate) {
+  const clean = String(prefix || '').trim();
+  if (!clean) return '';
+  const ageStr = calculateAge(isoBirthDate);
+  if (ageStr !== '' && Number(ageStr) >= 15) {
+    if (clean === 'เด็กชาย' || clean === 'ด.ช.') return 'นาย';
+    if (clean === 'เด็กหญิง' || clean === 'ด.ญ.') return 'นางสาว';
+  }
+  return clean;
+}

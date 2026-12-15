@@ -1,12 +1,12 @@
 import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { ACADEMIC_YEAR } from './recruitmentConfig';
-import { toThaiDigits } from './thaiDateUtils';
+import { resolvePrefixByAge, toThaiDigits } from './thaiDateUtils';
 
 export default function ConsentFormPrint({ member, party, blank = false, onClose }) {
   const fullName = blank
     ? '........................................................................'
-    : `${member?.prefix || ''}${member?.full_name || '............................................'}`;
+    : `${resolvePrefixByAge(member?.prefix, member?.birth_date)}${member?.full_name || '............................................'}`;
   const studentId = blank ? '........................' : toThaiDigits(member?.student_id || '........................');
   const classroom = blank ? 'ม.๔/......' : toThaiDigits(member?.classroom || 'ม.๔/......');
   const studentNo = blank ? '......' : (member?.student_no ? toThaiDigits(String(member.student_no)) : '......');

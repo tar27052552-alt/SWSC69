@@ -172,6 +172,26 @@ function normalizeThaiName(raw: string): string {
     .toLowerCase();
 }
 
+function resolvePrefixByAge(prefix: string, birthDate?: string | null): string {
+  const clean = String(prefix || '').trim();
+  if (!clean || !birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return clean;
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const nowStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const [ny, nm, nd] = nowStr.split('-').map(Number);
+  let age = ny - by;
+  if (nm < bm || (nm === bm && nd < bd)) age -= 1;
+  if (age >= 15) {
+    if (clean === 'เด็กชาย' || clean === 'ด.ช.') return 'นาย';
+    if (clean === 'เด็กหญิง' || clean === 'ด.ญ.') return 'นางสาว';
+  }
+  return clean;
+}
+
 function doesNameMatch(expectedFullName: string, foundName: string, expectedStudentId: string, foundStudentId: string): boolean {
   const cleanExpId = String(expectedStudentId || '').trim();
   const cleanFoundId = String(foundStudentId || '').replace(/\D/g, '').trim();
@@ -691,7 +711,29 @@ Deno.serve(async (req) => {
           .order('created_at', { ascending: true });
         if (mErr) throw mErr;
 
-        return jsonResponse({ settings, parties: parties || [], members: sortMembersByManualOrder(members || []) });
+        // Auto-upgrade any existing applicant aged >= 15 from เด็กชาย/เด็กหญิง -> นาย/นางสาว
+        const upgradedMembers = await Promise.all(
+          (members || []).map(async (m) => {
+            const nextPrefix = resolvePrefixByAge(String(m.prefix || ''), m.birth_date);
+            if (nextPrefix && nextPrefix !== m.prefix) {
+              await admin
+                .from('recruitment_members')
+                .update({ prefix: nextPrefix, updated_at: new Date().toISOString() })
+                .eq('id', m.id);
+              if (m.student_id) {
+                await admin
+                  .from('recruitment_eligible_students')
+                  .update({ prefix: nextPrefix })
+                  .eq('academic_year', ACADEMIC_YEAR)
+                  .eq('student_id', m.student_id);
+              }
+              return { ...m, prefix: nextPrefix };
+            }
+            return m;
+          }),
+        );
+
+        return jsonResponse({ settings, parties: parties || [], members: sortMembersByManualOrder(upgradedMembers) });
       }
 
       if (action === 'admin_update_settings') {
@@ -1505,15 +1547,17 @@ Deno.serve(async (req) => {
         }
 
         const birthDateVal = body.birth_date ? String(body.birth_date).trim().slice(0, 10) : null;
+        const validBirthDate = birthDateVal && /^\d{4}-\d{2}-\d{2}$/.test(birthDateVal) ? birthDateVal : null;
+        const resolvedPrefix = resolvePrefixByAge(lockedIdentity?.prefix || target.prefix || 'นาย', validBirthDate || target.birth_date);
         const patch: Record<string, unknown> = {
           student_id: lockedIdentity?.student_id || target.student_id,
           student_no: lockedIdentity?.student_no ?? target.student_no ?? null,
-          prefix: lockedIdentity?.prefix || target.prefix || 'นาย',
+          prefix: resolvedPrefix,
           full_name: lockedIdentity?.full_name || target.full_name,
           classroom: lockedIdentity?.classroom || target.classroom,
           nickname: String(body.nickname || '').trim().slice(0, 60),
           study_plan: String(body.study_plan || '').trim().slice(0, 120),
-          birth_date: birthDateVal && /^\d{4}-\d{2}-\d{2}$/.test(birthDateVal) ? birthDateVal : null,
+          birth_date: validBirthDate,
           nationality: String(body.nationality || 'ไทย').trim().slice(0, 60),
           religion: String(body.religion || 'พุทธ').trim().slice(0, 60),
           experience: String(body.experience || '').trim().slice(0, 2000),
@@ -1586,6 +1630,17 @@ Deno.serve(async (req) => {
         if (error) {
           if (error.code === '23505') return fail('เลขประจำตัวนักเรียนหรืออีเมลนี้ถูกใช้ในพรรคอื่นแล้ว', 409);
           throw error;
+        }
+        if (
+          lockedIdentity?.student_id &&
+          resolvedPrefix !== (lockedIdentity.prefix || '') &&
+          ['นาย', 'นางสาว'].includes(resolvedPrefix)
+        ) {
+          await admin
+            .from('recruitment_eligible_students')
+            .update({ prefix: resolvedPrefix })
+            .eq('academic_year', ACADEMIC_YEAR)
+            .eq('student_id', lockedIdentity.student_id);
         }
         return jsonResponse(await loadMyState());
       } else {

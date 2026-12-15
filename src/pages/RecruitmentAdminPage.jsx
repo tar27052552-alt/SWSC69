@@ -10,7 +10,7 @@ import { callRecruitment, uploadAdminRecruitmentFile } from '../apply/recruitmen
 import ApplicationFormPrint from '../apply/ApplicationFormPrint';
 import { LoadingOverlay, LoadingScreen } from '../apply/LoadingState';
 import { loadMemberAttachmentPages } from '../apply/docPageRenderer';
-import { calculateAge, formatThaiBirthDate } from '../apply/thaiDateUtils';
+import { calculateAge, formatThaiBirthDate, resolvePrefixByAge } from '../apply/thaiDateUtils';
 import {
   ACADEMIC_YEAR,
   CLASSROOMS,
@@ -308,7 +308,7 @@ export default function RecruitmentAdminPage() {
 
   const openAdminEdit = (member) => {
     setAdminEditDraft({
-      prefix: member.prefix || 'นาย',
+      prefix: resolvePrefixByAge(member.prefix || 'นาย', member.birth_date),
       full_name: member.full_name || '',
       nickname: member.nickname || '',
       study_plan: member.study_plan || '',

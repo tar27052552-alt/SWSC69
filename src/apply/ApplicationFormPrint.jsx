@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import './printForms.css';
-import { calculateAge, formatThaiBirthDate, toThaiDigits } from './thaiDateUtils';
+import { calculateAge, formatThaiBirthDate, resolvePrefixByAge, toThaiDigits } from './thaiDateUtils';
 import { CLAUSE_14_ITEMS, hasOnlineGuardianConsent, resolveStudyPlan } from './recruitmentConfig';
 import schoolLogoUrl from './assets/form1_image3.png';
 import councilLogoUrl from './assets/form1_image2.png';
@@ -198,7 +198,8 @@ function CheckMarkBox({ checked = false, label }) {
 }
 
 function SingleApplicationSheet({ member, party, photoData, attachments = [], scale = 1 }) {
-  const fullName = member?.full_name ? `${member.prefix || ''}${member.full_name}` : '';
+  const effectivePrefix = resolvePrefixByAge(member?.prefix, member?.birth_date);
+  const fullName = member?.full_name ? `${effectivePrefix}${member.full_name}` : '';
   const roomNo = toThaiDigits(extractRoomNumber(member?.classroom));
   const studentIdThai = toThaiDigits(member?.student_id || '');
   const studyPlanText = toThaiDigits(resolveStudyPlan(member?.classroom, member?.study_plan) || member?.study_plan || '');
@@ -511,7 +512,7 @@ function RosterSheets({ party, members = [], targetCount = 29, scale = 1 }) {
           <div key={idx} className="app-a4-roster-item">
             <div className="app-a4-row">
               <span className="app-a4-lbl app-a4-roster-lbl">{toThaiDigits(idx + 1)}. ชื่อ-สกุล</span>
-              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</FitFill>
+              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${resolvePrefixByAge(m.prefix, m.birth_date)}${m.full_name}` : ''}</FitFill>
               <span className="app-a4-lbl app-a4-roster-lbl">ชื่อเล่น</span>
               <FitFill style={{ flex: 0.85 }}>{m?.nickname || ''}</FitFill>
             </div>
@@ -534,7 +535,7 @@ function RosterSheets({ party, members = [], targetCount = 29, scale = 1 }) {
           <div key={idx + 14} className="app-a4-roster-item">
             <div className="app-a4-row">
               <span className="app-a4-lbl app-a4-roster-lbl">{toThaiDigits(idx + 15)}. ชื่อ-สกุล</span>
-              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${m.prefix || ''}${m.full_name}` : ''}</FitFill>
+              <FitFill style={{ flex: 2.3 }}>{m?.full_name ? `${resolvePrefixByAge(m.prefix, m.birth_date)}${m.full_name}` : ''}</FitFill>
               <span className="app-a4-lbl app-a4-roster-lbl">ชื่อเล่น</span>
               <FitFill style={{ flex: 0.85 }}>{m?.nickname || ''}</FitFill>
             </div>
