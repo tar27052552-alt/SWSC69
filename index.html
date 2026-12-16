@@ -3720,7 +3720,7 @@
 
             <!-- PDF Embed Viewer (Full Direct Viewer) -->
             <div class="pdf-frame-container" style="margin-top: 0;">
-              <iframe id="regulationsIframe" class="pdf-iframe" style="height: 88vh; min-height: 750px; width: 100%; border: 1px solid var(--gray-300); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);" src="https://docs.google.com/viewer?url=https://swscofficial.com/regulations-2569.pdf?v=2&embedded=true">
+              <iframe id="regulationsIframe" class="pdf-iframe" style="height: 88vh; min-height: 750px; width: 100%; border: 1px solid var(--gray-300); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);" data-src="./regulations-2569.pdf?v=2" src="">
                 <p style="padding: 20px; text-align: center; color: var(--gray-600);">
                   เบราว์เซอร์ของคุณไม่รองรับการแสดงผล PDF ในหน้าเว็บ
                   <a id="regIframeFallbackLink" href="./regulations-2569.pdf?v=2" target="_blank" style="color: var(--purple-700); font-weight: 700; text-decoration: underline;">
@@ -3758,7 +3758,7 @@
 
             <!-- PDF Embed Viewer (Full Direct Viewer) -->
             <div class="pdf-frame-container" style="margin-top: 0;">
-              <iframe id="manualIframe" class="pdf-iframe" style="height: 88vh; min-height: 750px; width: 100%; border: 1px solid var(--gray-300); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);" data-src="https://docs.google.com/viewer?url=https://swscofficial.com/manual-2569.pdf&embedded=true" src="">
+              <iframe id="manualIframe" class="pdf-iframe" style="height: 88vh; min-height: 750px; width: 100%; border: 1px solid var(--gray-300); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);" data-src="./manual-2569.pdf" src="">
                 <p style="padding: 20px; text-align: center; color: var(--gray-600);">
                   เบราว์เซอร์ของคุณไม่รองรับการแสดงผล PDF ในหน้าเว็บ
                   <a id="manualIframeFallbackLink" href="./manual-2569.pdf" target="_blank" style="color: var(--purple-700); font-weight: 700; text-decoration: underline;">
@@ -5206,7 +5206,7 @@
     const reg = REG_FILES[year] || REG_FILES['2569'];
     const iframe = document.getElementById('regulationsIframe');
     if (iframe) {
-      iframe.src = `https://docs.google.com/viewer?url=https://swscofficial.com${reg.url.replace('./', '/')}&embedded=true`;
+      iframe.src = reg.url;
     }
 
     initPdfViewers();
@@ -5250,7 +5250,7 @@
     const manual = MANUAL_FILES[year] || MANUAL_FILES['2569'];
     const iframe = document.getElementById('manualIframe');
     if (iframe) {
-      iframe.src = `https://docs.google.com/viewer?url=https://swscofficial.com${manual.url.replace('./', '/')}&embedded=true`;
+      iframe.src = manual.url;
     }
 
     initPdfViewers();
