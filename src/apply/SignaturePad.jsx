@@ -2,49 +2,89 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, PenTool, RotateCcw, X } from 'lucide-react';
 
-function exportTrimmedPng(canvas) {
-  const w = canvas.width;
-  const h = canvas.height;
-  const ctx = canvas.getContext('2d');
-  const data = ctx.getImageData(0, 0, w, h).data;
-  let minX = w;
-  let minY = h;
-  let maxX = 0;
-  let maxY = 0;
-  let found = false;
+// Fixed export dimensions matching A4 signature slot ratio (~52mm x 14-18mm)
+// Every signature is re-stroked at the exact same constant pen width (~0.5mm gel pen on A4)
+const EXPORT_WIDTH = 640;
+const EXPORT_HEIGHT = 220;
+const EXPORT_PAD = 18;
+const NORMALIZED_PEN_WIDTH = 4.2;
+const INK_COLOR = '#1e1b4b';
 
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      if (data[(y * w + x) * 4 + 3] > 10) {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-        found = true;
-      }
+function renderNormalizedSignaturePng(strokes) {
+  const validStrokes = (strokes || []).filter((s) => Array.isArray(s) && s.length > 0);
+  if (validStrokes.length === 0) return '';
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const stroke of validStrokes) {
+    for (const pt of stroke) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
     }
   }
 
-  if (!found) return '';
-  const pad = 8;
-  const sx = Math.max(0, minX - pad);
-  const sy = Math.max(0, minY - pad);
-  const sw = Math.min(w - sx, maxX - minX + pad * 2);
-  const sh = Math.min(h - sy, maxY - minY + pad * 2);
+  const rawW = Math.max(1, maxX - minX);
+  const rawH = Math.max(1, maxY - minY);
+  const availW = EXPORT_WIDTH - EXPORT_PAD * 2;
+  const availH = EXPORT_HEIGHT - EXPORT_PAD * 2;
+
+  // Preserve aspect ratio; avoid over-magnifying tiny dots
+  const scale = Math.min(availW / rawW, availH / rawH, 3.2);
+  const drawnW = rawW * scale;
+  const drawnH = rawH * scale;
+  const offsetX = (EXPORT_WIDTH - drawnW) / 2 - minX * scale;
+  const offsetY = (EXPORT_HEIGHT - drawnH) / 2 - minY * scale;
 
   const out = document.createElement('canvas');
-  out.width = sw;
-  out.height = sh;
-  out.getContext('2d').drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  out.width = EXPORT_WIDTH;
+  out.height = EXPORT_HEIGHT;
+  const ctx = out.getContext('2d');
+  ctx.clearRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+  ctx.strokeStyle = INK_COLOR;
+  ctx.fillStyle = INK_COLOR;
+  ctx.lineWidth = NORMALIZED_PEN_WIDTH;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (const stroke of validStrokes) {
+    if (stroke.length === 1) {
+      const x = stroke[0].x * scale + offsetX;
+      const y = stroke[0].y * scale + offsetY;
+      ctx.beginPath();
+      ctx.arc(x, y, NORMALIZED_PEN_WIDTH * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(stroke[0].x * scale + offsetX, stroke[0].y * scale + offsetY);
+    for (let i = 1; i < stroke.length; i += 1) {
+      const prev = stroke[i - 1];
+      const curr = stroke[i];
+      const midX = ((prev.x + curr.x) / 2) * scale + offsetX;
+      const midY = ((prev.y + curr.y) / 2) * scale + offsetY;
+      ctx.quadraticCurveTo(prev.x * scale + offsetX, prev.y * scale + offsetY, midX, midY);
+    }
+    const last = stroke[stroke.length - 1];
+    ctx.lineTo(last.x * scale + offsetX, last.y * scale + offsetY);
+    ctx.stroke();
+  }
+
   return out.toDataURL('image/png');
 }
 
-function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, strokeWidth = 2.5 }) {
+function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, strokeWidth = 2.8 }) {
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const lastPointRef = useRef(null);
+  const strokesRef = useRef([]);
+  const activeStrokeRef = useRef(null);
   const lastExportedRef = useRef('');
-  const initializedSizeRef = useRef(false);
+  const initializedRef = useRef(false);
   const [hasStroke, setHasStroke] = useState(Boolean(value));
   const showStroke = Boolean(value) || hasStroke;
 
@@ -52,8 +92,7 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Do NOT wipe and redraw the canvas when `value` just came from our own live stroke export!
-    if (initializedSizeRef.current && value && value === lastExportedRef.current) {
+    if (initializedRef.current && value && value === lastExportedRef.current) {
       return;
     }
 
@@ -63,15 +102,18 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     const cssH = height;
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
-    initializedSizeRef.current = true;
+    initializedRef.current = true;
 
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#1e1b4b';
+    ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = strokeWidth;
+
+    strokesRef.current = [];
+    activeStrokeRef.current = null;
 
     if (!value) {
       lastExportedRef.current = '';
@@ -82,11 +124,9 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     const img = new Image();
     img.onload = () => {
       ctx.clearRect(0, 0, cssW, cssH);
-      const naturalCssW = img.width / dpr;
-      const naturalCssH = img.height / dpr;
-      const scale = Math.min((cssW * 0.9) / naturalCssW, (cssH * 0.9) / naturalCssH, 1);
-      const drawW = naturalCssW * scale;
-      const drawH = naturalCssH * scale;
+      const scale = Math.min((cssW * 0.92) / img.width, (cssH * 0.85) / img.height, 1);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
       ctx.drawImage(img, (cssW - drawW) / 2, (cssH - drawH) / 2, drawW, drawH);
     };
     img.src = value;
@@ -107,13 +147,26 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.setPointerCapture?.(e.pointerId);
+
+    // If an old baked PNG was being previewed and user starts signing fresh, clear old PNG first
+    if (strokesRef.current.length === 0 && lastExportedRef.current) {
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, height);
+      lastExportedRef.current = '';
+    }
+
     drawingRef.current = true;
     const pt = getPoint(e);
     lastPointRef.current = pt;
+    const stroke = [pt];
+    activeStrokeRef.current = stroke;
+    strokesRef.current.push(stroke);
+
     const ctx = canvas.getContext('2d');
     ctx.beginPath();
-    ctx.fillStyle = '#1e1b4b';
-    ctx.arc(pt.x, pt.y, strokeWidth * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = INK_COLOR;
+    ctx.arc(pt.x, pt.y, strokeWidth * 0.5, 0, Math.PI * 2);
     ctx.fill();
     setHasStroke(true);
   };
@@ -125,9 +178,14 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     if (!canvas) return;
     const pt = getPoint(e);
     const prev = lastPointRef.current || pt;
+
+    if (activeStrokeRef.current) {
+      activeStrokeRef.current.push(pt);
+    }
+
     const ctx = canvas.getContext('2d');
     ctx.beginPath();
-    ctx.strokeStyle = '#1e1b4b';
+    ctx.strokeStyle = INK_COLOR;
     ctx.lineWidth = strokeWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -141,13 +199,14 @@ function DrawingCanvas({ value = '', onChange, disabled = false, height = 176, s
     if (!drawingRef.current) return;
     drawingRef.current = false;
     lastPointRef.current = null;
+    activeStrokeRef.current = null;
     try {
       canvasRef.current?.releasePointerCapture?.(e.pointerId);
     } catch {
       // ignore if pointer was not captured
     }
-    if (canvasRef.current && onChange) {
-      const exported = exportTrimmedPng(canvasRef.current);
+    if (onChange && strokesRef.current.length > 0) {
+      const exported = renderNormalizedSignaturePng(strokesRef.current);
       lastExportedRef.current = exported;
       onChange(exported);
     }
@@ -268,7 +327,7 @@ export default function SignaturePad({
             <div className="sig-fs-head">
               <div>
                 <strong>{label}</strong>
-                <span>ใช้นิ้ว ปากกา หรือเมาส์เซ็นชื่อในกรอบด้านล่าง แล้วกด &ldquo;ใช้ลายเซ็นนี้&rdquo;</span>
+                <span>ใช้นิ้ว ปากกา หรือเมาส์เซ็นชื่อในกรอบด้านล่าง (ระบบจะปรับขนาดเส้นปากกาให้เท่ากันอัตโนมัติ)</span>
               </div>
               <button
                 type="button"
@@ -286,7 +345,7 @@ export default function SignaturePad({
                 onChange={setFsDraft}
                 disabled={false}
                 height={Math.min(340, Math.max(220, Math.round((typeof window !== 'undefined' ? window.innerHeight : 600) * 0.52)))}
-                strokeWidth={3}
+                strokeWidth={2.8}
               />
             </div>
 
