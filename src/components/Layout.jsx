@@ -1,120 +1,132 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   LayoutDashboard, Calendar, Bell, UserCircle,
   Shield, Banknote, BookOpen, Building, Megaphone,
-  Music, FileText, Warehouse, Camera, HandHeart, LogOut, Settings, MapPin, Sparkles, ClipboardList, ChevronDown, User, X, Menu, RotateCw, Target
+  Music, FileText, Warehouse, Camera, HandHeart, LogOut, Settings, MapPin,
+  Sparkles, ClipboardList, ChevronDown, User, X, Menu, RotateCw, Target, Send,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import logoUrl from '../assets/logo.png';
 import PWAPrompt from './PWAPrompt';
 import { resolveEffectiveSubstitute } from '../lib/dutyHelper';
+import { canManageDepartment } from '../lib/councilPermissions';
 
-const NAV = [
-  { section: 'หน้าหลัก & งานของฉัน', items: [
-    { to: '/dashboard', icon: LayoutDashboard, label: 'หน้าหลัก' },
-    { to: '/checkin',   icon: MapPin,          label: 'เช็คชื่อเข้า รร.' },
-    { to: '/duties',    icon: Sparkles,        label: 'เวรประจำวัน' },
-    { to: '/my-fines',  icon: Banknote,        label: 'ชำระเงิน / ค่าปรับ' },
-    { to: '/profile',   icon: UserCircle,      label: 'โปรไฟล์และประวัติ' },
-  ]},
-  { section: 'ปฏิทิน & ตารางเวร', items: [
-    { to: '/calendar',  icon: Calendar,        label: 'ปฏิทินกิจกรรม' },
-    { to: '/schedules', icon: ClipboardList,   label: 'ตารางเวรทั้งหมด' },
-  ]},
-  { section: 'ปกครอง & การเงิน', items: [
-    { to: '/discipline', icon: Shield,   label: 'ฝ่ายปกครอง',      deptId: 2 },
-    { to: '/finance',    icon: Banknote, label: 'การเงินและพัสดุ', deptId: 1 },
-  ]},
-  { section: 'งาน 8 ฝ่าย & เลขาฯ', collapsible: true, items: [
-    { to: '/office',      icon: Building,  label: 'สนง.กรรมการ',   deptId: 4 },
-    { to: '/academic',    icon: BookOpen,  label: 'ฝ่ายวิชาการ',   deptId: 3 },
-    { to: '/secretary',   icon: FileText,  label: 'เลขานุการ',     deptId: 7 },
-    { to: '/pr',          icon: Megaphone, label: 'ประชาสัมพันธ์', deptId: 5 },
-    { to: '/av',          icon: Camera,    label: 'โสตทัศนศึกษา', deptId: 9 },
-    { to: '/recreation',  icon: Music,     label: 'นันทนาการ',     deptId: 6 },
-    { to: '/facilities',  icon: Warehouse, label: 'อาคารสถานที่',  deptId: 8 },
-    { to: '/reception',   icon: HandHeart, label: 'ฝ่ายปฏิคม',     deptId: 10 },
-    { to: '/suggestions', icon: FileText,  label: 'ข้อเสนอแนะนักเรียน' },
-  ]},
+const ALL_DEPARTMENTS = [
+  { id: 2,  to: '/discipline', icon: Shield,    label: 'ฝ่ายปกครอง' },
+  { id: 1,  to: '/finance',    icon: Banknote,  label: 'การเงินและพัสดุ' },
+  { id: 7,  to: '/secretary',  icon: FileText,  label: 'ฝ่ายเลขานุการ' },
+  { id: 5,  to: '/pr',         icon: Megaphone, label: 'ประชาสัมพันธ์' },
+  { id: 9,  to: '/av',         icon: Camera,    label: 'โสตทัศนศึกษา' },
+  { id: 3,  to: '/academic',   icon: BookOpen,  label: 'ฝ่ายวิชาการ' },
+  { id: 4,  to: '/office',     icon: Building,  label: 'สนง.กรรมการ' },
+  { id: 6,  to: '/recreation', icon: Music,     label: 'นันทนาการฯ' },
+  { id: 8,  to: '/facilities', icon: Warehouse, label: 'อาคารสถานที่' },
+  { id: 10, to: '/reception',  icon: HandHeart, label: 'ฝ่ายปฏิคม' },
 ];
 
 const PAGE_TITLES = {
-  '/admin-portfolios': 'จัดการผลงานรายปี',
-  '/admin-recruitment': 'จัดการรับสมัครสภาฯ ปี 70',
   '/dashboard': 'หน้าหลัก',
-  '/checkin': 'เช็คชื่อมาโรงเรียน',
-  '/duties': 'ส่งงานเวรประจำวัน',
-  '/my-attendance': 'ประวัติเช็คชื่อ',
-  '/greeting-duty': 'ส่งรายงานเวรยืนไหว้',
-  '/clean-duty': 'ส่งเวรห้องสภา',
-  '/submit-news': 'ส่งข่าวประชาสัมพันธ์',
-  '/suggestions': 'ข้อเสนอแนะนักเรียน',
-  '/schedules': 'ตารางเวรทั้งหมด',
+  '/checkin': 'เช็คชื่อเข้าโรงเรียน',
+  '/duties': 'เวรประจำวัน',
   '/calendar': 'ปฏิทินกิจกรรม',
-  '/my-fines': 'ชำระเงินและค่าปรับ',
-  '/profile': 'โปรไฟล์และประวัติของฉัน',
+  '/schedules': 'ตารางเวรทั้งหมด',
+  '/my-fines': 'ค่าปรับ & ค่าบำรุงของฉัน',
+  '/requests': 'ศูนย์ส่งคำขอ',
+  '/suggestions': 'ข้อเสนอแนะ',
+  '/profile': 'โปรไฟล์ & ประวัติของฉัน',
   '/settings': 'ตั้งค่าทั่วไป',
-  '/admin': 'จัดการสมาชิก & พิกัด',
+  '/submit-news': 'ส่งข่าวประชาสัมพันธ์',
+  '/admin': 'จัดการสมาชิก & พิกัด GPS',
+  '/admin-recruitment': 'รับสมัครสภาฯ รุ่น 70',
+  '/admin-learning': 'จัดการพลเมือง DNA',
+  '/admin-portfolios': 'จัดการผลงานรายปี',
   '/admin-announcements': 'จัดการประกาศหน้าเว็บ',
   '/admin-videos': 'จัดการวิดีโอกิจกรรม',
   '/admin-policies': 'จัดการนโยบายสภาฯ',
-  '/admin-learning': 'จัดการบทเรียนพลเมือง DNA',
-  '/finance': 'ฝ่ายการเงินและพัสดุ',
   '/discipline': 'ฝ่ายปกครอง',
+  '/finance': 'ฝ่ายการเงินและพัสดุ',
+  '/secretary': 'ฝ่ายเลขานุการ',
+  '/pr': 'ฝ่ายประชาสัมพันธ์',
+  '/av': 'ฝ่ายโสตทัศนศึกษา',
   '/academic': 'ฝ่ายวิชาการ',
-  '/office': 'สนง.กรรมการ',
-  '/pr': 'ประชาสัมพันธ์',
-  '/recreation': 'นันทนาการ',
-  '/secretary': 'เลขานุการ',
-  '/facilities': 'อาคารสถานที่',
-  '/av': 'โสตทัศนศึกษา',
+  '/office': 'ฝ่ายสำนักงานคณะกรรมการฯ',
+  '/recreation': 'ฝ่ายนันทนาการและเครือข่ายชุมชน',
+  '/facilities': 'ฝ่ายอาคารสถานที่',
   '/reception': 'ฝ่ายปฏิคม',
 };
 
-const NOTIF_ICONS = { fine: '💸', task: '📋', event: '🎉', meeting: '📅', announcement: '📢' };
+function NotifIcon({ type }) {
+  const map = {
+    fine: { Icon: Banknote, bg: '#fef2f2', color: '#be123c' },
+    task: { Icon: ClipboardList, bg: '#f3e8ff', color: '#6b21a8' },
+    event: { Icon: Calendar, bg: '#fef3c7', color: '#b45309' },
+    meeting: { Icon: Calendar, bg: '#ede9fe', color: '#4a1270' },
+    announcement: { Icon: Megaphone, bg: '#faf5ff', color: '#6b21a8' },
+  };
+  const cfg = map[type] || { Icon: Bell, bg: '#f3e8ff', color: '#6b21a8' };
+  const Icon = cfg.Icon;
+  return (
+    <span
+      style={{
+        width: 30,
+        height: 30,
+        borderRadius: 9,
+        background: cfg.bg,
+        color: cfg.color,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      }}
+    >
+      <Icon size={15} />
+    </span>
+  );
+}
 
 function formatRelativeTime(dateStr) {
   if (!dateStr) return '';
-  const now = new Date();
-  const date = new Date(dateStr);
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
+  const diffMins = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
   if (diffMins < 1) return 'เมื่อสักครู่';
   if (diffMins < 60) return `${diffMins} นาทีที่แล้ว`;
+  const diffHours = Math.floor(diffMins / 60);
   if (diffHours < 24) return `${diffHours} ชั่วโมงที่แล้ว`;
+  const diffDays = Math.floor(diffHours / 24);
   if (diffDays === 1) return 'เมื่อวาน';
   if (diffDays < 7) return `${diffDays} วันที่แล้ว`;
-  return date.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+  return new Date(dateStr).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 }
 
 export default function Layout({ children }) {
   const { user, logout, isAdmin, isPresident, notifications, setNotifications } = useAuth();
   const navigate = useNavigate();
   const { pathname: path } = useLocation();
-  const unread = (notifications || []).filter(n => !n.read).length;
   const notifs = notifications || [];
+  const unread = notifs.filter((n) => !n.read).length;
 
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
   const [selectedNotification, setSelectedNotification] = useState(null);
   const [toastNotif, setToastNotif] = useState(null);
+  const [deptOpen, setDeptOpen] = useState(true);
   const toastTimerRef = useRef(null);
-
-  const isDeptRoute = ['/finance', '/discipline', '/academic', '/office', '/pr', '/recreation', '/secretary', '/facilities', '/av', '/reception'].includes(path);
-  const [deptOpen, setDeptOpen] = useState(() => isDeptRoute || true);
   const userMenuRef = useRef(null);
   const notifRef = useRef(null);
 
-  useEffect(() => {
-    if (!user) return;
+  const isExecutive = Boolean(isAdmin || isPresident);
+  const myDept = useMemo(
+    () => ALL_DEPARTMENTS.find((d) => d.id === Number(user?.deptId)) || null,
+    [user?.deptId],
+  );
 
-    function triggerBrowserNotification(title, body, notifId) {
+  // Realtime notifications + daily duty reminder (No OneSignal)
+  useEffect(() => {
+    if (!user) return undefined;
+
+    function triggerNotification(title, body, notifId) {
       setToastNotif({ title, body, id: notifId });
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       toastTimerRef.current = setTimeout(() => setToastNotif(null), 6500);
@@ -125,29 +137,24 @@ export default function Layout({ children }) {
             body,
             icon: logoUrl || '/logo.png',
             badge: logoUrl || '/logo.png',
-            tag: notifId ? String(notifId) : undefined
+            tag: notifId ? String(notifId) : undefined,
           });
-        } catch (err) {
-          console.error('Error triggering browser notification:', err);
+        } catch {
+          // ignore browser notification error
         }
       }
     }
 
     async function fetchNotifications() {
-      try {
-        const { data, error } = await supabase
-          .from('notifications')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!error && data) {
-          const myNotifs = data.filter(n => {
-            if (!n.user_id || n.user_id === 'all') return true;
-            return String(n.user_id) === String(user.id);
-          });
-          setNotifications(myNotifs);
-        }
-      } catch (err) {
-        console.error('Error fetching notifications:', err);
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(60);
+      if (!error && data) {
+        setNotifications(
+          data.filter((n) => !n.user_id || n.user_id === 'all' || String(n.user_id) === String(user.id)),
+        );
       }
     }
 
@@ -155,424 +162,310 @@ export default function Layout({ children }) {
       if (!user?.nickname) return;
       try {
         const today = new Date();
-        const yyyy = today.getFullYear();
-        const mm = String(today.getMonth() + 1).padStart(2, '0');
-        const dd = String(today.getDate()).padStart(2, '0');
-        const todayStr = `${yyyy}-${mm}-${dd}`;
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
         const daysTh = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
         const todayDayName = daysTh[today.getDay()];
 
-        const { data: existingReminders } = await supabase
+        const { data: existing } = await supabase
           .from('notifications')
           .select('id')
           .eq('user_id', String(user.id))
-          .like('message', `%วันนี้ (${todayStr})%`);
+          .like('message', `%วันนี้ (${todayStr})%`)
+          .limit(1);
+        if (existing && existing.length > 0) return;
 
-        if (existingReminders && existingReminders.length > 0) return;
+        const [{ data: swaps }, { data: schedules }] = await Promise.all([
+          supabase.from('duty_swaps').select('*').eq('date', todayStr),
+          supabase.from('schedules').select('*').eq('day', todayDayName),
+        ]);
 
-        const myTodayDuties = [];
-
-        const { data: swaps } = await supabase
-          .from('duty_swaps')
-          .select('*')
-          .eq('date', todayStr);
-
-        const { data: schedules } = await supabase
-          .from('schedules')
-          .select('*')
-          .eq('day', todayDayName);
-
-        if (schedules) {
-          schedules.forEach(sched => {
-            const data = sched.data || {};
-            const dutyType = sched.type;
-            
-            if (dutyType === 'greeting') {
-              ['gate1', 'gate2', 'gate3'].forEach(gate => {
-                const gateSwaps = (swaps || []).filter(s => s.duty_type === `greeting_${gate}`);
-                const members = data[gate] || [];
-                const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, gateSwaps));
-                if (effectiveMembers.includes(user.nickname)) {
-                  const labels = { gate1: 'ประตูไหมไทย', gate2: 'ประตูอำเภอ', gate3: 'ประตูหน้า รร.' };
-                  const isSub = !members.includes(user.nickname);
-                  myTodayDuties.push(`🙏 เวรยืนไหว้ (${labels[gate] || gate})${isSub ? ' (แทน)' : ''}`);
-                }
-              });
-            } else if (dutyType === 'clean_room') {
-              const cleanSwaps = (swaps || []).filter(s => s.duty_type === 'clean_room');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, cleanSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTodayDuties.push(`🧹 เวรทำความสะอาดห้องสภา${isSub ? ' (แทน)' : ''}`);
+        const duties = [];
+        (schedules || []).forEach((sched) => {
+          const d = sched.data || {};
+          if (sched.type === 'greeting') {
+            ['gate1', 'gate2', 'gate3'].forEach((gate) => {
+              const gSwaps = (swaps || []).filter((s) => s.duty_type === `greeting_${gate}`);
+              const base = d[gate] || [];
+              const eff = base.map((m) => resolveEffectiveSubstitute(m, gSwaps));
+              if (eff.includes(user.nickname)) {
+                const labels = { gate1: 'ประตูไหมไทย', gate2: 'ประตูอำเภอ', gate3: 'ประตูหน้า รร.' };
+                duties.push(`เวรยืนไหว้ (${labels[gate] || gate})${!base.includes(user.nickname) ? ' (แทน)' : ''}`);
               }
-            } else if (dutyType === 'national_flag') {
-              const flagSwaps = (swaps || []).filter(s => s.duty_type === 'national_flag');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, flagSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTodayDuties.push(`🚩 เวรเชิญธงชาติ${isSub ? ' (แทน)' : ''}`);
-              }
-            } else if (dutyType === 'color_flag') {
-              const flagSwaps = (swaps || []).filter(s => s.duty_type === 'color_flag');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, flagSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTodayDuties.push(`🎌 เวรเชิญธงสี${isSub ? ' (แทน)' : ''}`);
-              }
+            });
+          } else if (sched.type === 'clean_room') {
+            const cSwaps = (swaps || []).filter((s) => s.duty_type === 'clean_room');
+            const base = d.members || [];
+            const eff = base.map((m) => resolveEffectiveSubstitute(m, cSwaps));
+            if (eff.includes(user.nickname)) {
+              duties.push(`เวรทำความสะอาดห้องสภา${!base.includes(user.nickname) ? ' (แทน)' : ''}`);
             }
-          });
-        }
+          }
+        });
 
-        if (myTodayDuties.length > 0) {
-          const msg = `🔔 แจ้งเตือนเวรวันนี้ (${todayStr}): คุณมีหน้าที่ ${myTodayDuties.join(', ')} กรุณาปฏิบัติหน้าที่ตรงเวลาครับ`;
-          await supabase
+        if (duties.length > 0) {
+          const msg = `วันนี้ (${todayStr}) คุณมีเวรประจำวัน: ${duties.join(', ')}`;
+          const { data: inserted } = await supabase
             .from('notifications')
-            .insert([{
-              type: 'task',
-              user_id: String(user.id),
-              message: msg
-            }]);
-          triggerBrowserNotification('SWSC.OFFICIAL - แจ้งเตือนเวรวันนี้ 🔔', msg);
+            .insert({ user_id: String(user.id), type: 'task', message: msg, read: false })
+            .select()
+            .single();
+          if (inserted) {
+            setNotifications((prev) => [inserted, ...(prev || [])]);
+            triggerNotification('แจ้งเตือนเวรประจำวัน', msg, inserted.id);
+          }
         }
-      } catch (err) {
-        console.error('Error checking today duty reminder:', err);
-      }
-    }
-
-    async function checkTomorrowDutyReminder() {
-      if (!user?.nickname) return;
-      try {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const yyyy = tomorrow.getFullYear();
-        const mm = String(tomorrow.getMonth() + 1).padStart(2, '0');
-        const dd = String(tomorrow.getDate()).padStart(2, '0');
-        const tomorrowStr = `${yyyy}-${mm}-${dd}`;
-        const daysTh = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
-        const tomorrowDayName = daysTh[tomorrow.getDay()];
-
-        const { data: existingReminders } = await supabase
-          .from('notifications')
-          .select('id')
-          .eq('user_id', String(user.id))
-          .like('message', `%${tomorrowStr}%`);
-
-        if (existingReminders && existingReminders.length > 0) return;
-
-        const myTomorrowDuties = [];
-
-        const { data: swaps } = await supabase
-          .from('duty_swaps')
-          .select('*')
-          .eq('date', tomorrowStr);
-
-        const { data: schedules } = await supabase
-          .from('schedules')
-          .select('*')
-          .eq('day', tomorrowDayName);
-
-        if (schedules) {
-          schedules.forEach(sched => {
-            const data = sched.data || {};
-            const dutyType = sched.type;
-            
-            if (dutyType === 'greeting') {
-              ['gate1', 'gate2', 'gate3'].forEach(gate => {
-                const gateSwaps = (swaps || []).filter(s => s.duty_type === `greeting_${gate}`);
-                const members = data[gate] || [];
-                const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, gateSwaps));
-                if (effectiveMembers.includes(user.nickname)) {
-                  const labels = { gate1: 'ประตูไหมไทย', gate2: 'ประตูอำเภอ', gate3: 'ประตูหน้า รร.' };
-                  const isSub = !members.includes(user.nickname);
-                  myTomorrowDuties.push(`🙏 เวรยืนไหว้ (${labels[gate] || gate})${isSub ? ' (แทน)' : ''}`);
-                }
-              });
-            } else if (dutyType === 'clean_room') {
-              const cleanSwaps = (swaps || []).filter(s => s.duty_type === 'clean_room');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, cleanSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTomorrowDuties.push(`🧹 เวรทำความสะอาดห้องสภา${isSub ? ' (แทน)' : ''}`);
-              }
-            } else if (dutyType === 'national_flag') {
-              const flagSwaps = (swaps || []).filter(s => s.duty_type === 'national_flag');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, flagSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTomorrowDuties.push(`🚩 เวรเชิญธงชาติ${isSub ? ' (แทน)' : ''}`);
-              }
-            } else if (dutyType === 'color_flag') {
-              const flagSwaps = (swaps || []).filter(s => s.duty_type === 'color_flag');
-              const members = data.members || [];
-              const effectiveMembers = members.map(m => resolveEffectiveSubstitute(m, flagSwaps));
-              if (effectiveMembers.includes(user.nickname)) {
-                const isSub = !members.includes(user.nickname);
-                myTomorrowDuties.push(`🎌 เวรเชิญธงสี${isSub ? ' (แทน)' : ''}`);
-              }
-            }
-          });
-        }
-
-        if (myTomorrowDuties.length > 0) {
-          const msg = `⏰ แจ้งเตือนเวรวันพรุ่งนี้ (${tomorrowStr}): คุณมีหน้าที่ ${myTomorrowDuties.join(', ')} กรุณาเตรียมตัวมาปฏิบัติหน้าที่ตรงเวลาครับ`;
-          await supabase
-            .from('notifications')
-            .insert([{
-              type: 'task',
-              user_id: String(user.id),
-              message: msg
-            }]);
-          triggerBrowserNotification('SWSC.OFFICIAL - แจ้งเตือนเวรวันพรุ่งนี้ ⏰', msg);
-        }
-      } catch (err) {
-        console.error('Error checking tomorrow duty reminder:', err);
+      } catch {
+        // non-blocking reminder
       }
     }
 
     fetchNotifications();
     checkTodayDutyReminder();
-    checkTomorrowDutyReminder();
 
     const channel = supabase
-      .channel('schema-db-changes')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'notifications' },
-        (payload) => {
-          fetchNotifications();
-          if (payload.eventType === 'INSERT') {
-            const newNotif = payload.new;
-            if (newNotif && (!newNotif.user_id || newNotif.user_id === 'all' || String(newNotif.user_id) === String(user.id))) {
-              triggerBrowserNotification('SWSC.OFFICIAL - การแจ้งเตือนใหม่ 🔔', newNotif.message || 'คุณมีรายการแจ้งเตือนใหม่ในระบบ', newNotif.id);
-            }
-          }
+      .channel(`council-notifs-${user.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, (payload) => {
+        const n = payload.new;
+        if (!n.user_id || n.user_id === 'all' || String(n.user_id) === String(user.id)) {
+          setNotifications((prev) => {
+            if ((prev || []).some((x) => x.id === n.id)) return prev;
+            return [n, ...(prev || [])];
+          });
+          triggerNotification('การแจ้งเตือนจากสภานักเรียน', n.message, n.id);
         }
-      )
+      })
       .subscribe();
 
     return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       supabase.removeChannel(channel);
     };
   }, [user, setNotifications]);
 
   useEffect(() => {
-    const handler = (e) => {
+    const onOutside = (e) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target)) setShowUserMenu(false);
       if (notifRef.current && !notifRef.current.contains(e.target)) setShowNotifs(false);
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
   }, []);
 
   const markAllRead = async () => {
-    if (!user) return;
-    try {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ read: true })
-        .eq('read', false);
-      if (error) throw error;
-      setNotifications(prev => (prev || []).map(n => ({ ...n, read: true })));
-    } catch (err) {
-      console.error('Error marking notifications as read:', err);
-    }
+    const ids = notifs.filter((n) => !n.read).map((n) => n.id);
+    if (!ids.length) return;
+    const { error } = await supabase.from('notifications').update({ read: true }).in('id', ids);
+    if (!error) setNotifications((prev) => (prev || []).map((n) => ({ ...n, read: true })));
   };
 
-  return (
-    <div style={{ display: 'flex' }}>
-      {/* ── Mobile Sidebar Overlay ── */}
-      {showSidebar && <div className="sidebar-overlay" onClick={() => setShowSidebar(false)} />}
-      
-      {/* ── Sidebar ── */}
-      <aside className={`sidebar ${showSidebar ? 'open' : ''}`}>
-        {/* Logo */}
-        <div className="sidebar-logo" style={{ padding: '0 16px', height: 64, gap: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{
-              width: 40, height: 40, borderRadius: 12,
-              background: 'white',
-              boxShadow: '0 4px 12px rgba(99,102,241,0.25)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              padding: 5, flexShrink: 0
-            }}>
-              <img src={logoUrl} alt="SWSC Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-            </div>
-            <div className="sidebar-logo-text">
-              <div style={{ fontWeight: 800, fontSize: 14, color: 'white', letterSpacing: '-0.01em' }}>สภานักเรียน</div>
-              <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.6)', fontWeight: 500, marginTop: -1 }}>Student Council</div>
-            </div>
-          </div>
+  const closeNav = () => setShowSidebar(false);
 
-          <button className="sidebar-close-btn" onClick={() => setShowSidebar(false)} aria-label="ปิดเมนู">
-            <X size={20} color="white" />
+  const canManageWebAnnouncements = canManageDepartment(user, 5);
+  const canManageWebVideos = canManageDepartment(user, 9);
+  const canManageRecruitment = isExecutive || Number(user?.deptId) === 3;
+  const hasWebOrAdminMenus = isExecutive || canManageWebAnnouncements || canManageWebVideos || canManageRecruitment;
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh' }}>
+      {showSidebar && <div className="sidebar-overlay" onClick={closeNav} />}
+
+      {/* ── Role-Scoped Sidebar ── */}
+      <aside className={`sidebar${showSidebar ? ' open' : ''}`}>
+        <div className="sidebar-logo">
+          <div className="sidebar-logo-badge">
+            <img src={logoUrl} alt="SWSC Logo" />
+          </div>
+          <div className="sidebar-logo-text">
+            <span className="sidebar-logo-title">สภานักเรียน</span>
+            <span className="sidebar-logo-sub">SWSC.OFFICIAL</span>
+          </div>
+          <button
+            className="mobile-menu-btn"
+            style={{ marginLeft: 'auto', color: 'rgba(255,255,255,0.75)' }}
+            onClick={closeNav}
+            aria-label="ปิดเมนู"
+          >
+            <X size={20} />
           </button>
         </div>
 
-        {/* User */}
-        <div className="sidebar-user">
-          <div className="sidebar-avatar" style={{ background: user?.avatarColor + '33', color: user?.avatarColor, overflow: 'hidden' }}>
-            {user?.profileImage ? <img src={user.profileImage} alt="profile" style={{ width:'100%', height:'100%', objectFit:'cover' }} /> : user?.avatar}
+        <nav className="sidebar-nav">
+          {/* 1. Personal Daily Operations (Everyone) */}
+          <div className="nav-section">
+            <div className="nav-section-label">งานประจำวันของฉัน</div>
+            <NavLink to="/dashboard" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <LayoutDashboard size={15} /><span>หน้าหลัก</span>
+            </NavLink>
+            <NavLink to="/checkin" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <MapPin size={15} /><span>เช็คชื่อเข้า รร.</span>
+            </NavLink>
+            <NavLink to="/duties" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <Sparkles size={15} /><span>เวรประจำวัน</span>
+            </NavLink>
+            <NavLink to="/calendar" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <Calendar size={15} /><span>ปฏิทินกิจกรรม</span>
+            </NavLink>
+            <NavLink to="/schedules" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <ClipboardList size={15} /><span>ตารางเวรทั้งหมด</span>
+            </NavLink>
+            <NavLink to="/my-fines" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <Banknote size={15} /><span>ค่าปรับ &amp; ค่าบำรุง</span>
+            </NavLink>
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ color: 'white', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.nickname || user?.name?.split(' ')[0]}
-            </div>
-            <div style={{ color: 'rgba(255,255,255,0.55)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user?.position}
-            </div>
+
+          {/* 2. Member Request Hub & Profile (Everyone) */}
+          <div className="nav-section">
+            <div className="nav-section-label">คำขอ &amp; ข้อมูลส่วนตัว</div>
+            <NavLink to="/requests" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <Send size={15} /><span>ศูนย์ส่งคำขอ</span>
+            </NavLink>
+            <NavLink to="/suggestions" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <FileText size={15} /><span>ข้อเสนอแนะ</span>
+            </NavLink>
+            <NavLink to="/profile" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+              <UserCircle size={15} /><span>โปรไฟล์ &amp; ประวัติ</span>
+            </NavLink>
           </div>
-          {unread > 0 && (
-            <div style={{ background: '#ef5350', color: 'white', borderRadius: 99, fontSize: 10, fontWeight: 700, padding: '1px 6px', flexShrink: 0 }}>
-              {unread}
+
+          {/* 3. Department Back-Office (Own Dept for Members; All 10 Depts for Admin/President) */}
+          {isExecutive ? (
+            <div className="nav-section">
+              <div
+                className="nav-section-label"
+                style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                onClick={() => setDeptOpen((o) => !o)}
+              >
+                <span>จัดการงาน 10 ฝ่าย</span>
+                <ChevronDown size={12} style={{ transform: deptOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+              </div>
+              {deptOpen && ALL_DEPARTMENTS.map((dept) => {
+                const Icon = dept.icon;
+                return (
+                  <NavLink key={dept.to} to={dept.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                    <Icon size={15} /><span>{dept.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          ) : myDept ? (
+            <div className="nav-section">
+              <div className="nav-section-label">งานฝ่ายของฉัน</div>
+              <NavLink to={myDept.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                <myDept.icon size={15} /><span>{myDept.label}</span>
+              </NavLink>
+            </div>
+          ) : null}
+
+          {/* 4. Admin & External Web Portals */}
+          {hasWebOrAdminMenus && (
+            <div className="nav-section">
+              <div className="nav-section-label">ผู้ดูแลระบบ &amp; เว็บไซต์</div>
+              {isExecutive && (
+                <NavLink to="/admin" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                  <Shield size={15} /><span>จัดการสมาชิก &amp; พิกัด</span>
+                </NavLink>
+              )}
+              {canManageRecruitment && (
+                <NavLink to="/admin-recruitment" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                  <ClipboardList size={15} /><span>รับสมัครสภาฯ รุ่น 70</span>
+                </NavLink>
+              )}
+              {isExecutive && (
+                <>
+                  <NavLink to="/admin-learning" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                    <BookOpen size={15} /><span>พลเมือง DNA</span>
+                  </NavLink>
+                  <NavLink to="/admin-portfolios" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                    <Target size={15} /><span>ผลงาน Portfolio</span>
+                  </NavLink>
+                  <NavLink to="/admin-policies" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                    <FileText size={15} /><span>นโยบายหน้าเว็บ</span>
+                  </NavLink>
+                </>
+              )}
+              {canManageWebAnnouncements && (
+                <NavLink to="/admin-announcements" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                  <Megaphone size={15} /><span>ประกาศหน้าเว็บ</span>
+                </NavLink>
+              )}
+              {canManageWebVideos && (
+                <NavLink to="/admin-videos" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
+                  <Camera size={15} /><span>วิดีโอหน้าเว็บ</span>
+                </NavLink>
+              )}
             </div>
           )}
-        </div>
 
-        {/* Nav */}
-        <nav className="sidebar-nav">
-          {NAV.map(sec => {
-            const isCollapsible = Boolean(sec.collapsible);
-            const isOpen = isCollapsible ? deptOpen : true;
-            const visibleItems = sec.items.filter(item => {
-              const isSecretaryOrAcademic = item.to === '/secretary' || item.to === '/academic';
-              if (item.deptId && !isAdmin && !isPresident && user?.deptId !== item.deptId && !isSecretaryOrAcademic) return false;
-              if (item.to === '/my-fines' && user?.role === 'admin') return false;
-              return true;
-            });
-            if (visibleItems.length === 0) return null;
-            return (
-              <div key={sec.section}>
-                <div
-                  className="nav-section"
-                  onClick={isCollapsible ? () => setDeptOpen(prev => !prev) : undefined}
-                  style={isCollapsible ? { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', userSelect: 'none' } : undefined}
-                >
-                  <span>{sec.section}</span>
-                  {isCollapsible && (
-                    <ChevronDown
-                      size={13}
-                      style={{
-                        transform: deptOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                        transition: 'transform 0.2s ease',
-                        opacity: 0.7
-                      }}
-                    />
-                  )}
-                </div>
-                {isOpen && visibleItems.map(item => (
-                  <NavLink key={item.to} to={item.to} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                    <item.icon size={15} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
-              </div>
-            );
-          })}
-
-          <div>
-            <div className="nav-section">ผู้ดูแลระบบ & เว็บไซต์</div>
-            {isAdmin && (
-              <>
-                <NavLink to="/admin" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <Shield size={15} />
-                  <span>จัดการสมาชิก & พิกัด</span>
-                </NavLink>
-                <NavLink to="/admin-announcements" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <Megaphone size={15} />
-                  <span>จัดการประกาศหน้าเว็บ</span>
-                </NavLink>
-                <NavLink to="/admin-videos" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <Camera size={15} />
-                  <span>จัดการวิดีโอกิจกรรม</span>
-                </NavLink>
-                <NavLink to="/admin-policies" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <Target size={15} />
-                  <span>จัดการนโยบายสภาฯ</span>
-                </NavLink>
-                <NavLink to="/admin-learning" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <BookOpen size={15} />
-                  <span>จัดการบทเรียนพลเมือง DNA</span>
-                </NavLink>
-                <NavLink to="/admin-portfolios" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                  <Target size={15} /><span>จัดการผลงานรายปี</span>
-                </NavLink>
-              </>
-            )}
-            {(isAdmin || isPresident || Number(user?.deptId) === 3) && (
-              <NavLink to="/admin-recruitment" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
-                <ClipboardList size={15} /><span>รับสมัครสภาฯ ปี 70</span>
-              </NavLink>
-            )}
-            <NavLink to="/settings" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={() => setShowSidebar(false)}>
+          <div className="nav-section">
+            <NavLink to="/settings" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`} onClick={closeNav}>
               <Settings size={15} /><span>ตั้งค่าทั่วไป</span>
             </NavLink>
           </div>
         </nav>
 
-        {/* Logout */}
         <div className="sidebar-footer">
           <button
+            type="button"
             onClick={() => { logout(); navigate('/login'); }}
-            style={{ width: '100%', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 4, padding: '7px 12px', color: 'rgba(255,255,255,0.8)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}
+            style={{ width: '100%', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, padding: '8px 12px', color: 'rgba(255,255,255,0.88)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}
           >
             <LogOut size={14} /> ออกจากระบบ
           </button>
         </div>
       </aside>
 
-      {/* ── Main ── */}
+      {/* ── Main Content Shell ── */}
       <div className="main-layout" style={{ flex: 1 }}>
-        {/* Top bar */}
         <header className="topbar">
           <div className="topbar-title">
-            <button className="mobile-menu-btn" onClick={() => setShowSidebar(prev => !prev)} aria-label="เปิดปิดเมนู">
+            <button type="button" className="mobile-menu-btn" onClick={() => setShowSidebar((p) => !p)} aria-label="เปิดปิดเมนู">
               <Menu size={22} />
             </button>
-            <div style={{ display:'flex', alignItems:'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
               สภานักเรียน
               <span className="topbar-breadcrumb">/ {PAGE_TITLES[path] || 'หน้าหลัก'}</span>
             </div>
           </div>
-          <div className="topbar-user" style={{ display:'flex', alignItems:'center', gap:12 }}>
 
-            {/* Reload button for PWAs/Standalone mode */}
-            <button 
-              onClick={() => window.location.reload()} 
-              style={{ 
-                background: 'none', 
-                border: 'none', 
-                cursor: 'pointer', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                color: 'inherit', 
-                padding: 4,
-                opacity: 0.7 
-              }}
+          <div className="topbar-user" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', color: 'inherit', padding: 5, opacity: 0.72 }}
               title="รีเฟรชหน้าเว็บ"
             >
               <RotateCw size={15} />
             </button>
 
             {/* Bell / Notifications */}
-            <div ref={notifRef} style={{ position:'relative' }}>
-              <button onClick={() => { setShowNotifs(!showNotifs); setShowUserMenu(false); }} style={{ background:'none', border:'none', cursor:'pointer', display:'flex', alignItems:'center', gap:4, color:'inherit', padding:4 }}>
-                <Bell size={16} style={{ opacity:0.85 }} />
-                {unread > 0 && <span style={{ background:'#ef5350', color:'white', borderRadius:99, fontSize:10, fontWeight:700, padding:'1px 6px' }}>{unread}</span>}
+            <div ref={notifRef} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => { setShowNotifs((v) => !v); setShowUserMenu(false); }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, color: 'inherit', padding: 5 }}
+                aria-label="การแจ้งเตือน"
+              >
+                <Bell size={17} />
+                {unread > 0 && (
+                  <span style={{ background: '#ef4444', color: '#fff', borderRadius: 99, fontSize: 10, fontWeight: 700, padding: '1px 6px' }}>
+                    {unread}
+                  </span>
+                )}
               </button>
 
               {showNotifs && (
                 <>
                   <div className="notif-overlay" onClick={() => setShowNotifs(false)} />
                   <div className="notif-dropdown">
-                    <div style={{ padding:'14px 16px', borderBottom:'1px solid rgba(0,0,0,0.05)', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
-                      <span style={{ fontWeight:700, fontSize:15 }}>🔔 การแจ้งเตือน</span>
-                      {unread > 0 && <button onClick={markAllRead} style={{ background:'none', border:'none', color:'var(--primary)', fontSize:13, fontWeight:600, cursor:'pointer' }}>อ่านทั้งหมด</button>}
+                    <div style={{ padding: '14px 16px', borderBottom: '1px solid rgba(0,0,0,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontWeight: 700, fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 7, color: '#1e0a2e' }}>
+                        <Bell size={16} color="#6b21a8" /> การแจ้งเตือน
+                      </span>
+                      {unread > 0 && (
+                        <button type="button" onClick={markAllRead} style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                          อ่านทั้งหมด
+                        </button>
+                      )}
                     </div>
                     {typeof window !== 'undefined' && 'Notification' in window && Notification.permission !== 'granted' && (
                       <div style={{ padding: '10px 16px', background: '#faf5ff', borderBottom: '1px solid #ede9fe', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -588,45 +481,35 @@ export default function Layout({ children }) {
                     )}
                     <div className="notif-body">
                       {notifs.length === 0 ? (
-                        <div style={{ padding:32, textAlign:'center', color:'#9e9e9e', fontSize:14 }}>ไม่มีการแจ้งเตือน</div>
-                      ) : notifs.map(n => (
-                        <div key={n.id} 
+                        <div style={{ padding: 32, textAlign: 'center', color: '#9e9e9e', fontSize: 14 }}>ไม่มีการแจ้งเตือน</div>
+                      ) : notifs.map((n) => (
+                        <div
+                          key={n.id}
                           onClick={async () => {
                             setSelectedNotification(n);
                             setShowNotifs(false);
                             if (!n.read) {
-                              try {
-                                const { error } = await supabase
-                                  .from('notifications')
-                                  .update({ read: true })
-                                  .eq('id', n.id);
-                                if (!error) {
-                                  setNotifications(prev => (prev || []).map(notif => notif.id === n.id ? { ...notif, read: true } : notif));
-                                }
-                              } catch (e) {
-                                console.error(e);
-                              }
+                              const { error } = await supabase.from('notifications').update({ read: true }).eq('id', n.id);
+                              if (!error) setNotifications((prev) => (prev || []).map((x) => (x.id === n.id ? { ...x, read: true } : x)));
                             }
                           }}
-                          onMouseEnter={e => e.currentTarget.style.background = n.read ? '#f9f9fb' : 'rgba(0,188,212,0.06)'}
-                          onMouseLeave={e => e.currentTarget.style.background = n.read ? '#fff' : 'var(--primary-light)'}
-                          style={{ 
-                            padding:'12px 16px', 
-                            borderBottom:'1px solid rgba(0,0,0,0.02)', 
-                            background: n.read ? '#fff' : 'var(--primary-light)', 
-                            display:'flex', 
-                            gap:10, 
-                            alignItems:'flex-start',
+                          style={{
+                            padding: '12px 16px',
+                            borderBottom: '1px solid rgba(0,0,0,0.03)',
+                            background: n.read ? '#fff' : 'var(--primary-light)',
+                            display: 'flex',
+                            gap: 10,
+                            alignItems: 'flex-start',
                             cursor: 'pointer',
-                            transition: 'background 0.15s'
                           }}
                         >
-                          <span style={{ fontSize:18, flexShrink:0 }}>{NOTIF_ICONS[n.type] || '📌'}</span>
-                          <div style={{ flex:1, minWidth:0, textAlign: 'left' }}>
-                            <div style={{ fontSize:13, color: n.read ? '#757575' : '#212121', fontWeight: n.read ? 400 : 600 }}>{n.message}</div>
-                            <div style={{ fontSize:11, color:'#9e9e9e', marginTop:4 }}>{n.created_at ? formatRelativeTime(n.created_at) : n.time}</div>
+                          <NotifIcon type={n.type} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13.5, fontWeight: n.read ? 400 : 600, color: '#1e0a2e', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                              {n.message}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#71717a', marginTop: 3 }}>{formatRelativeTime(n.created_at)}</div>
                           </div>
-                          {!n.read && <div style={{ width:8, height:8, borderRadius:99, background:'var(--primary)', flexShrink:0, marginTop:6 }} />}
                         </div>
                       ))}
                     </div>
@@ -635,168 +518,129 @@ export default function Layout({ children }) {
               )}
             </div>
 
-            {/* User name + dropdown */}
-            <div ref={userMenuRef} style={{ position:'relative' }}>
-              <button onClick={() => { setShowUserMenu(!showUserMenu); setShowNotifs(false); }} style={{ background:'none', border:'none', cursor:'pointer', display:'flex', alignItems:'center', gap:6, color:'inherit', padding:'4px 8px', borderRadius:6 }}>
-                <div style={{ width:28, height:28, borderRadius:'50%', background: (user?.avatarColor || '#00bcd4') + '22', color: user?.avatarColor || '#00bcd4', display:'flex', alignItems:'center', justifyContent:'center', fontSize:12, fontWeight:700, overflow: 'hidden' }}>
-                  {user?.profileImage ? <img src={user.profileImage} alt="profile" style={{ width:'100%', height:'100%', objectFit:'cover' }} /> : user?.avatar}
+            {/* User Avatar Menu */}
+            <div ref={userMenuRef} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => { setShowUserMenu((v) => !v); setShowNotifs(false); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', padding: '3px 6px', borderRadius: 99 }}
+              >
+                <div style={{ width: 32, height: 32, borderRadius: '50%', background: user?.avatarColor || '#6b21a8', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>
+                  {user?.avatar || (user?.nickname || user?.name || 'ส').slice(0, 1)}
                 </div>
-                <span style={{ fontSize:13, fontWeight:500, opacity:0.9 }}>{user?.name}</span>
-                <ChevronDown size={14} style={{ opacity:0.5 }} />
+                <span className="topbar-username" style={{ fontSize: 13, fontWeight: 600, color: '#1e0a2e' }}>
+                  {user?.nickname || user?.name}
+                </span>
+                <ChevronDown size={14} style={{ opacity: 0.6 }} />
               </button>
 
               {showUserMenu && (
-                <div style={{ position:'absolute', right:0, top:'calc(100% + 8px)', width:220, background:'#fff', borderRadius:12, boxShadow:'0 8px 32px rgba(0,0,0,0.15)', zIndex:999, overflow:'hidden', border:'1px solid #e0e0e0' }}>
-                  <div style={{ padding:'16px', borderBottom:'1px solid #f0f0f0', textAlign:'center' }}>
-                    <div style={{ width:48, height:48, borderRadius:'50%', background: (user?.avatarColor || '#00bcd4') + '22', color: user?.avatarColor, display:'flex', alignItems:'center', justifyContent:'center', fontSize:20, fontWeight:700, margin:'0 auto 8px', overflow: 'hidden' }}>
-                      {user?.profileImage ? <img src={user.profileImage} alt="profile" style={{ width:'100%', height:'100%', objectFit:'cover' }} /> : user?.avatar}
-                    </div>
-                    <div style={{ fontWeight:700, fontSize:14 }}>{user?.name}</div>
-                    <div style={{ fontSize:12, color:'#9e9e9e' }}>{user?.position}</div>
+                <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', width: 220, background: '#fff', borderRadius: 14, border: '1px solid #e9dff2', boxShadow: '0 14px 36px rgba(30,10,46,0.16)', padding: 8, zIndex: 200 }}>
+                  <div style={{ padding: '8px 10px', borderBottom: '1px solid #f3edf9', marginBottom: 6 }}>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, color: '#1e0a2e' }}>{user?.name}</div>
+                    <div style={{ fontSize: 12, color: '#6b21a8' }}>{user?.position || myDept?.label || 'สมาชิกสภาฯ'}</div>
                   </div>
-                  <div style={{ padding:'4px 0' }}>
-                    <button onClick={() => { navigate('/profile'); setShowUserMenu(false); }} style={{ width:'100%', background:'none', border:'none', padding:'10px 16px', fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:10, color:'#424242', textAlign:'left', fontFamily:'inherit' }} onMouseEnter={e => e.target.style.background='#f5f5f5'} onMouseLeave={e => e.target.style.background='none'}>
-                      <User size={15} /> ประวัติส่วนตัว
-                    </button>
-                    <button onClick={() => { navigate('/settings'); setShowUserMenu(false); }} style={{ width:'100%', background:'none', border:'none', padding:'10px 16px', fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:10, color:'#424242', textAlign:'left', fontFamily:'inherit' }} onMouseEnter={e => e.target.style.background='#f5f5f5'} onMouseLeave={e => e.target.style.background='none'}>
-                      <Settings size={15} /> ตั้งค่าทั่วไป
-                    </button>
-                  </div>
-                  <div style={{ borderTop:'1px solid #f0f0f0', padding:'4px 0' }}>
-                    <button onClick={() => { logout(); navigate('/login'); }} style={{ width:'100%', background:'none', border:'none', padding:'10px 16px', fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:10, color:'#c62828', textAlign:'left', fontFamily:'inherit', fontWeight:600 }} onMouseEnter={e => e.target.style.background='#ffebee'} onMouseLeave={e => e.target.style.background='none'}>
-                      <LogOut size={15} /> ออกจากระบบ
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setShowUserMenu(false); navigate('/profile'); }}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', background: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, color: '#27272a', textAlign: 'left' }}
+                  >
+                    <User size={15} /> โปรไฟล์ &amp; ประวัติของฉัน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowUserMenu(false); navigate('/settings'); }}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', background: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, color: '#27272a', textAlign: 'left' }}
+                  >
+                    <Settings size={15} /> ตั้งค่าบัญชี &amp; รหัสผ่าน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { logout(); navigate('/login'); }}
+                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', background: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, color: '#dc2626', fontWeight: 600, textAlign: 'left', marginTop: 4 }}
+                  >
+                    <LogOut size={15} /> ออกจากระบบ
+                  </button>
                 </div>
               )}
             </div>
-
           </div>
         </header>
 
-        <main className="main-content">
-          {children}
-        </main>
+        <main className="main-content">{children}</main>
       </div>
 
       {/* ── Mobile Bottom Navigation Bar ── */}
-      <nav className="mobile-bottom-nav" aria-label="เมนูลัดมือถือ">
+      <nav className="mobile-bottom-nav" aria-label="เมนูหลักมือถือ">
         <NavLink to="/dashboard" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
-          <LayoutDashboard size={18} />
-          <span>หน้าหลัก</span>
+          <LayoutDashboard size={19} /><span>หน้าหลัก</span>
         </NavLink>
         <NavLink to="/checkin" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
-          <MapPin size={18} />
-          <span>เช็คชื่อ</span>
+          <MapPin size={19} /><span>เช็คชื่อ</span>
         </NavLink>
         <NavLink to="/duties" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
-          <Sparkles size={18} />
-          <span>เวร</span>
+          <Sparkles size={19} /><span>เวร</span>
         </NavLink>
         <NavLink to="/calendar" className={({ isActive }) => `mobile-bottom-nav-item${isActive ? ' active' : ''}`}>
-          <Calendar size={18} />
-          <span>ปฏิทิน</span>
+          <Calendar size={19} /><span>ปฏิทิน</span>
         </NavLink>
-        <button
-          type="button"
-          className={`mobile-bottom-nav-item${showSidebar ? ' active' : ''}`}
-          onClick={() => setShowSidebar(prev => !prev)}
-        >
-          <Menu size={18} />
-          <span>เมนู</span>
+        <button type="button" className={`mobile-bottom-nav-item${showSidebar ? ' active' : ''}`} onClick={() => setShowSidebar(true)}>
+          <Menu size={19} /><span>เมนู</span>
         </button>
       </nav>
 
-      {/* In-App Toast Notification (always visible even without browser push permission) */}
+      {/* ── In-App Realtime Toast ── */}
       {toastNotif && (
         <div
-          role="status"
           style={{
             position: 'fixed',
             top: 72,
-            right: 18,
-            zIndex: 10000,
+            right: 16,
+            zIndex: 1300,
             maxWidth: 360,
-            width: 'calc(100vw - 36px)',
-            background: '#ffffff',
-            border: '1px solid var(--border, #e9e2f4)',
-            borderLeft: '4px solid var(--primary, #6d28d9)',
+            background: '#fff',
+            border: '1.5px solid #d8b4fe',
+            borderLeft: '5px solid #6b21a8',
             borderRadius: 14,
-            boxShadow: '0 12px 32px rgba(46, 16, 101, 0.18)',
-            padding: '13px 15px',
+            boxShadow: '0 16px 40px rgba(30, 10, 46, 0.2)',
+            padding: '12px 14px',
             display: 'flex',
-            alignItems: 'flex-start',
             gap: 10,
-            cursor: 'pointer'
-          }}
-          onClick={() => {
-            setSelectedNotification({ type: 'announcement', message: toastNotif.body, created_at: new Date().toISOString() });
-            setToastNotif(null);
+            alignItems: 'flex-start',
           }}
         >
-          <span style={{ fontSize: 18, lineHeight: 1.2 }}>🔔</span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--primary-dark, #4c1d95)', marginBottom: 2 }}>{toastNotif.title}</div>
-            <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{toastNotif.body}</div>
+          <NotifIcon type="announcement" />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 13.5, color: '#1e0a2e' }}>{toastNotif.title}</div>
+            <div style={{ fontSize: 12.5, color: '#52525b', marginTop: 2, lineHeight: 1.45 }}>{toastNotif.body}</div>
           </div>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setToastNotif(null); }}
-            style={{ background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', padding: 2 }}
-            aria-label="ปิดการแจ้งเตือน"
-          >
+          <button type="button" onClick={() => setToastNotif(null)} style={{ background: 'none', border: 'none', color: '#71717a', cursor: 'pointer', padding: 2 }}>
             <X size={15} />
           </button>
         </div>
       )}
 
-      {/* Selected Notification View Modal */}
+      {/* ── Notification Detail Modal ── */}
       {selectedNotification && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 10000, padding: 16
-        }}>
-          <div className="card" style={{ maxWidth: 450, width: '100%', margin: 0, background: '#fff', borderRadius: 12, boxShadow: '0 8px 32px rgba(0,0,0,0.25)', overflow: 'hidden' }}>
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid #e5e5ea', background: '#f5f5f7' }}>
-              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 15 }}>
-                {selectedNotification.type === 'announcement' ? '📢 ประกาศด่วน' :
-                 selectedNotification.type === 'fine' ? '💸 ใบสั่งค่าปรับ' :
-                 selectedNotification.type === 'task' ? '📋 การมอบหมายงาน' :
-                 selectedNotification.type === 'event' ? '📅 กิจกรรม' : '🔔 การแจ้งเตือน'}
-              </span>
-              <button 
-                className="btn btn-gray" 
-                style={{ padding: '4px 8px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, display: 'flex', alignItems: 'center' }} 
-                onClick={() => setSelectedNotification(null)}
-              >
-                <X size={16} />
+        <div
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(20,8,36,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setSelectedNotification(null)}
+        >
+          <div style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 16, padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.2)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <strong style={{ fontSize: 15.5, color: '#1e0a2e', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <NotifIcon type={selectedNotification.type} /> รายละเอียดการแจ้งเตือน
+              </strong>
+              <button type="button" onClick={() => setSelectedNotification(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#71717a' }}>
+                <X size={18} />
               </button>
             </div>
-            <div className="card-body" style={{ padding: '24px 20px' }}>
-              <p style={{ fontSize: 13, lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap', color: '#212121', textAlign: 'left' }}>
-                {selectedNotification.message}
-              </p>
-              
-              {selectedNotification.created_at && (
-                <div style={{ fontSize: 11, color: '#9e9e9e', marginTop: 20, textAlign: 'right' }}>
-                  ส่งเมื่อ: {new Date(selectedNotification.created_at).toLocaleString('th-TH')}
-                </div>
-              )}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px', background: '#f5f5f7', borderTop: '1px solid #e5e5ea' }}>
-              <button 
-                className="btn btn-primary" 
-                style={{ background: 'var(--primary, #00bcd4)', color: 'white', border: 'none', padding: '8px 16px', borderRadius: 6, fontWeight: 600, cursor: 'pointer' }}
-                onClick={() => setSelectedNotification(null)}
-              >
-                ปิดหน้าต่าง
-              </button>
-            </div>
+            <p style={{ fontSize: 14, color: '#27272a', lineHeight: 1.6, margin: '0 0 12px', whiteSpace: 'pre-wrap' }}>{selectedNotification.message}</p>
+            <div style={{ fontSize: 12, color: '#71717a' }}>{formatRelativeTime(selectedNotification.created_at)}</div>
           </div>
         </div>
       )}
-      {/* PWA Prompt Banner */}
+
       <PWAPrompt />
     </div>
   );

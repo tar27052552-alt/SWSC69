@@ -1,247 +1,151 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState, useCallback } from 'react';
+import { MessageSquare, Send, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabaseClient';
-import { MessageSquare, Trash2, Calendar, User, Edit2, X, Check } from 'lucide-react';
+import {
+  PageHeader, SectionCard, StatusBadge, Field, InlineAlert, LoadingSpinner, EmptyState,
+} from '../components/ui/CouncilUI';
 
 export default function SuggestionsPage() {
-  const { isAdmin } = useAuth();
-  const [suggestions, setSuggestions] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({ name: '', type: '', message: '' });
+  const { user, isAdmin, isPresident } = useAuth();
+  const canReadAll = Boolean(isAdmin || isPresident);
 
-  const loadSuggestions = async () => {
-    setLoading(true);
+  const [loading, setLoading] = useState(canReadAll);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [list, setList] = useState([]);
+  const [form, setForm] = useState({ type: 'เสนอแนะกิจกรรม', message: '', anonymous: false });
+
+  const loadSuggestions = useCallback(async () => {
+    if (!canReadAll) return;
     try {
-      const { data, error } = await supabase
-        .from('suggestions')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setSuggestions(data || []);
-    } catch (err) {
-      console.error('Failed to load suggestions:', err);
+      const { data } = await supabase.from('suggestions').select('*').order('created_at', { ascending: false }).limit(100);
+      setList(data || []);
     } finally {
       setLoading(false);
     }
-  };
+  }, [canReadAll]);
 
   useEffect(() => {
-    Promise.resolve().then(() => {
+    if (!canReadAll) return undefined;
+    const t = setTimeout(() => {
       loadSuggestions();
-    });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [canReadAll, loadSuggestions]);
 
-    const channel = supabase
-      .channel('suggestions-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'suggestions' }, () => {
-        loadSuggestions();
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
-  const handleDelete = async (id) => {
-    if (!isAdmin) {
-      alert('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถลบข้อเสนอแนะได้ครับ');
-      return;
-    }
-    if (!confirm('คุณแน่ใจหรือไม่ที่จะลบข้อเสนอแนะนี้?')) return;
+  const submitSuggestion = async (e) => {
+    e.preventDefault();
+    if (!form.message.trim()) return;
+    setBusy(true);
+    setNotice(null);
     try {
-      const { error } = await supabase
-        .from('suggestions')
-        .delete()
-        .eq('id', id);
+      const { error } = await supabase.from('suggestions').insert({
+        name: form.anonymous ? 'ไม่ประสงค์ออกนาม' : `${user?.name || ''}${user?.nickname ? ` (${user.nickname})` : ''}`,
+        type: form.type,
+        message: form.message.trim(),
+      });
       if (error) throw error;
-      alert('ลบข้อเสนอแนะเรียบร้อยแล้ว!');
-      loadSuggestions();
+      setForm({ type: 'เสนอแนะกิจกรรม', message: '', anonymous: false });
+      setNotice({ tone: 'success', text: 'ส่งข้อเสนอแนะเรียบร้อยแล้ว ขอบคุณสำหรับความคิดเห็นครับ' });
+      if (canReadAll) await loadSuggestions();
     } catch (err) {
-      alert('เกิดข้อผิดพลาดในการลบ: ' + err.message);
+      setNotice({ tone: 'error', text: err.message || 'ส่งข้อเสนอแนะไม่สำเร็จ' });
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleStartEdit = (sug) => {
-    if (!isAdmin) {
-      alert('เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถแก้ไขข้อเสนอแนะได้ครับ');
-      return;
-    }
-    setEditingId(sug.id);
-    setEditForm({
-      name: sug.name || '',
-      type: sug.type || 'ทั่วไป',
-      message: sug.message || ''
-    });
-  };
-
-  const handleSaveEdit = async (id) => {
-    if (!isAdmin) return;
+  const deleteSuggestion = async (id) => {
+    if (!canReadAll) return;
+    setBusy(true);
     try {
-      const { error } = await supabase
-        .from('suggestions')
-        .update({
-          name: editForm.name,
-          type: editForm.type,
-          message: editForm.message
-        })
-        .eq('id', id);
-      if (error) throw error;
-      alert('แก้ไขข้อมูลสำเร็จ!');
-      setEditingId(null);
-      loadSuggestions();
-    } catch (err) {
-      alert('เกิดข้อผิดพลาดในการแก้ไข: ' + err.message);
-    }
-  };
-
-  const formatDate = (dateStr) => {
-    if (!dateStr) return '-';
-    const date = new Date(dateStr);
-    return date.toLocaleDateString('th-TH', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }) + ' น.';
-  };
-
-  const getCategoryIcon = (type) => {
-    switch (type) {
-      case 'กิจกรรม': return '🎉';
-      case 'สิ่งอำนวยความสะดวก': return '🏫';
-      case 'ร้องเรียน': return '📣';
-      case 'ชมเชย': return '⭐';
-      default: return '💬';
+      await supabase.from('suggestions').delete().eq('id', id);
+      await loadSuggestions();
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div style={{ padding: '0 0 40px' }}>
-      <div className="page-header" style={{ marginBottom: 24 }}>
-        <div className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <MessageSquare size={24} /> ข้อเสนอแนะและฟีดแบ็คจากนักเรียน
-        </div>
-        <div className="page-subtitle">แสดงความคิดเห็นและข้อเสนอแนะที่ส่งเข้ามาจากหน้าเว็บไซต์หลัก</div>
-      </div>
+    <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      <PageHeader
+        icon={MessageSquare}
+        eyebrow="SUGGESTION BOX"
+        title="กล่องข้อเสนอแนะ"
+        subtitle="ส่งความคิดเห็น ข้อเสนอแนะ หรือแจ้งปัญหาภายในสภานักเรียนถึงประธานและผู้ดูแลระบบ"
+      />
 
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px' }}>
-          <div className="loader" style={{ display: 'inline-block' }}>กำลังโหลดข้อมูล...</div>
-        </div>
-      ) : suggestions.length === 0 ? (
-        <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--gray-500)' }}>
-          <MessageSquare size={48} style={{ margin: '0 auto 16px', opacity: 0.3 }} />
-          <h3>ยังไม่มีข้อเสนอแนะส่งเข้ามาในขณะนี้</h3>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {suggestions.map((sug) => {
-            const isEditing = editingId === sug.id;
-            return (
-              <div key={sug.id} className="card" style={{ borderLeft: '4px solid var(--purple-500)' }}>
-                <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '18px' }}>{getCategoryIcon(sug.type)}</span>
-                    {isEditing ? (
-                      <select
-                        className="form-ctrl"
-                        style={{ padding: '4px 8px', fontSize: '13px', width: 'auto' }}
-                        value={editForm.type}
-                        onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}
-                      >
-                        <option value="ทั่วไป">💬 ทั่วไป / อื่นๆ</option>
-                        <option value="กิจกรรม">🎉 กิจกรรม</option>
-                        <option value="สิ่งอำนวยความสะดวก">🏫 สิ่งอำนวยความสะดวก</option>
-                        <option value="ร้องเรียน">📣 ร้องเรียน</option>
-                        <option value="ชมเชย">⭐ ชมเชย</option>
-                      </select>
-                    ) : (
-                      <span className="badge" style={{ background: 'var(--purple-50)', color: 'var(--purple-700)', fontWeight: 600, padding: '4px 8px', borderRadius: '4px', fontSize: '12px' }}>
-                        {sug.type || 'ทั่วไป'}
-                      </span>
-                    )}
-                    
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '13px', color: 'var(--gray-500)', marginLeft: 8 }}>
-                      <Calendar size={14} /> {formatDate(sug.created_at)}
-                    </span>
-                  </div>
+      {notice && <InlineAlert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</InlineAlert>}
 
-                  {isAdmin && (
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      {isEditing ? (
-                        <>
-                          <button
-                            onClick={() => handleSaveEdit(sug.id)}
-                            style={{ padding: '6px 12px', background: '#10b981', color: '#fff', border: 'none', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Check size={14} /> บันทึก
-                          </button>
-                          <button
-                            onClick={() => setEditingId(null)}
-                            style={{ padding: '6px 12px', background: 'var(--gray-200)', color: 'var(--gray-700)', border: 'none', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <X size={14} /> ยกเลิก
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => handleStartEdit(sug)}
-                            style={{ padding: '6px 12px', background: '#f59e0b', color: '#fff', border: 'none', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Edit2 size={14} /> แก้ไข
-                          </button>
-                          <button
-                            onClick={() => handleDelete(sug.id)}
-                            style={{ padding: '6px 12px', background: '#ef4444', color: '#fff', border: 'none', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                          >
-                            <Trash2 size={14} /> ลบ
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
+      <SectionCard title="ส่งข้อเสนอแนะใหม่" subtitle="เลือกหมวดหมู่และพิมพ์รายละเอียดที่ต้องการแจ้งถึงทีมบริหารสภานักเรียน">
+        <form onSubmit={submitSuggestion} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Field label="หมวดหมู่">
+            <select className="input" value={form.type} onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}>
+              <option value="เสนอแนะกิจกรรม">เสนอแนะกิจกรรม</option>
+              <option value="ปรับปรุงการทำงานสภา">ปรับปรุงการทำงานสภา</option>
+              <option value="แจ้งปัญหาระบบเว็บ">แจ้งปัญหาระบบเว็บ</option>
+              <option value="อื่นๆ">อื่นๆ</option>
+            </select>
+          </Field>
+          <Field label="ข้อความ / รายละเอียด" required>
+            <textarea className="input" rows={4} value={form.message} onChange={(e) => setForm((p) => ({ ...p, message: e.target.value }))} placeholder="พิมพ์ข้อเสนอแนะของคุณที่นี่..." required />
+          </Field>
+          <label className="swsc-checkbox-card">
+            <input type="checkbox" checked={form.anonymous} onChange={(e) => setForm((p) => ({ ...p, anonymous: e.target.checked }))} />
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1e0a2e' }}>ส่งแบบไม่ประสงค์ออกนาม</div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>ซ่อนชื่อและชื่อเล่นผู้ส่งออกจากรายการข้อเสนอแนะ</div>
+            </div>
+          </label>
+          <div className="swsc-form-footer">
+            <span style={{ fontSize: 12, color: '#64748b' }}>ข้อความจะถูกส่งถึงประธานสภาและผู้ดูแลระบบโดยตรง</span>
+            <div className="swsc-form-footer-actions">
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={busy}
+                onClick={() => setForm({ type: 'เสนอแนะกิจกรรม', message: '', anonymous: false })}
+              >
+                ล้างฟอร์ม
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                <Send size={14} /> {busy ? 'กำลังส่ง...' : 'ส่งข้อเสนอแนะ'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </SectionCard>
 
-                <div style={{ padding: '16px 20px' }}>
-                  <div style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: '12px', color: 'var(--gray-400)', fontWeight: 600 }}>ผู้เสนอแนะ:</div>
-                    {isEditing ? (
-                      <input
-                        type="text"
-                        className="form-ctrl"
-                        style={{ marginTop: 4 }}
-                        value={editForm.name}
-                        onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                      />
-                    ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, color: 'var(--gray-800)', marginTop: 2 }}>
-                        <User size={14} style={{ color: 'var(--purple-500)' }} /> {sug.name || 'ไม่ระบุชื่อ'}
+      {canReadAll && (
+        <div style={{ marginTop: 18 }}>
+          <SectionCard title="ข้อเสนอแนะทั้งหมด (สำหรับประธานสภา & ผู้ดูแลระบบ)">
+            {loading ? (
+              <LoadingSpinner />
+            ) : list.length === 0 ? (
+              <EmptyState icon={MessageSquare} title="ยังไม่มีข้อเสนอแนะ" />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {list.map((item) => (
+                  <div key={item.id} style={{ padding: 14, borderRadius: 12, border: '1px solid #ede9fe', background: '#faf8fc', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <StatusBadge tone="purple">{item.type || 'ทั่วไป'}</StatusBadge>
+                        <strong style={{ fontSize: 13 }}>{item.name || 'ไม่ระบุชื่อ'}</strong>
+                        <span style={{ fontSize: 11.5, color: '#71717a' }}>
+                          {item.created_at ? new Date(item.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}
+                        </span>
                       </div>
-                    )}
+                      <p style={{ fontSize: 13.5, color: '#27272a', margin: '8px 0 0', whiteSpace: 'pre-wrap' }}>{item.message}</p>
+                    </div>
+                    <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => deleteSuggestion(item.id)}>
+                      <Trash2 size={13} />
+                    </button>
                   </div>
-
-                  <div>
-                    <div style={{ fontSize: '12px', color: 'var(--gray-400)', fontWeight: 600 }}>รายละเอียด:</div>
-                    {isEditing ? (
-                      <textarea
-                        className="form-ctrl"
-                        style={{ marginTop: 4, minHeight: '80px' }}
-                        value={editForm.message}
-                        onChange={(e) => setEditForm({ ...editForm, message: e.target.value })}
-                      />
-                    ) : (
-                      <p style={{ marginTop: 4, whiteSpace: 'pre-wrap', color: 'var(--gray-700)', lineHeight: 1.6, fontSize: '14px' }}>
-                        {sug.message}
-                      </p>
-                    )}
-                  </div>
-                </div>
+                ))}
               </div>
-            );
-          })}
+            )}
+          </SectionCard>
         </div>
       )}
     </div>

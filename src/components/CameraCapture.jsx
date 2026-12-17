@@ -238,7 +238,7 @@ export default function CameraCapture({ onCapture, facingMode = 'user', height =
               }}>
                 <div style={{
                   width: 32, height: 32, border: '3px solid rgba(255,255,255,0.2)',
-                  borderTop: '3px solid #00bcd4', borderRadius: '50%',
+                  borderTop: '3px solid #a855f7', borderRadius: '50%',
                   animation: 'spin 1s linear infinite'
                 }} />
                 <span style={{ fontSize: 13, color: '#e0e0e0' }}>กำลังปรับความสว่างกล้อง...</span>
@@ -283,7 +283,7 @@ export default function CameraCapture({ onCapture, facingMode = 'user', height =
             disabled={loadingStream}
             style={{
               width: '100%', padding: '14px 0', fontSize: 16, fontWeight: 700,
-              background: loadingStream ? '#cccccc' : 'linear-gradient(135deg, #00bcd4, #0097a7)',
+              background: loadingStream ? '#cccccc' : 'linear-gradient(135deg, #4a1270, #6b21a8)',
               color: '#fff', border: 'none', borderRadius: 10, cursor: loadingStream ? 'not-allowed' : 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
             }}

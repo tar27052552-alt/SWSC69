@@ -7,7 +7,8 @@ import './LearningAdminPage.css';
 
 const emptyQuestion = () => ({ prompt: '', options: ['', '', '', ''], correctOption: 0 });
 export default function LearningAdminPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isPresident } = useAuth();
+  const canAccess = Boolean(isAdmin || isPresident);
   const [data, setData] = useState(null);
   const [subjectId, setSubjectId] = useState('civic-1');
   const [quiz, setQuiz] = useState([]);
@@ -42,12 +43,12 @@ export default function LearningAdminPage() {
     return result;
   }, [subjectId]);
   useEffect(() => {
-    if (isAdmin) Promise.resolve().then(load).catch(error => setNotice(error.message));
+    if (canAccess) Promise.resolve().then(load).catch(error => setNotice(error.message));
     const invalidate = () => { loadEpoch.current++; };
     return invalidate;
-  }, [isAdmin, load]);
+  }, [canAccess, load]);
 
-  if (!isAdmin) return <div className="learning-admin"><h1>เฉพาะผู้ดูแลระบบ</h1></div>;
+  if (!canAccess) return <div className="learning-admin"><h1>เฉพาะผู้ดูแลระบบและประธานสภาฯ</h1></div>;
   const subject = data?.subjects.find(item => item.subject_id === subjectId);
   const notes = data?.notes.filter(item => item.subject_id === subjectId) || [];
   const doAction = async (body, message) => {

@@ -65,7 +65,7 @@ export default function PWAPrompt() {
           width: 42,
           height: 42,
           borderRadius: 12,
-          background: 'linear-gradient(135deg, #00bcd4, #00838f)',
+          background: 'linear-gradient(135deg, #4a1270, #6b21a8)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -74,10 +74,10 @@ export default function PWAPrompt() {
           <Smartphone size={22} color="#fff" />
         </div>
         <div>
-          <div style={{ fontWeight: 700, fontSize: 13, color: '#e0f7fa' }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: '#fef3c7' }}>
             📱 ติดตั้งแอปสภานักเรียน
           </div>
-          <div style={{ fontSize: 11, color: '#b2ebf2', marginTop: 2 }}>
+          <div style={{ fontSize: 11, color: '#e9d5ff', marginTop: 2 }}>
             เพิ่มลงหน้าจอโฮมมือถือ เพื่อใช้งานสะดวกเสมือนแอปจริง
           </div>
         </div>
@@ -87,8 +87,8 @@ export default function PWAPrompt() {
         <button
           onClick={handleInstall}
           style={{
-            background: '#00bcd4',
-            color: '#fff',
+            background: 'linear-gradient(135deg, #fcd34d, #f59e0b)',
+            color: '#1e0a2e',
             border: 'none',
             padding: '6px 14px',
             borderRadius: 20,
@@ -98,7 +98,7 @@ export default function PWAPrompt() {
             display: 'flex',
             alignItems: 'center',
             gap: 4,
-            boxShadow: '0 2px 8px rgba(0,188,212,0.4)',
+            boxShadow: '0 2px 8px rgba(245,158,11,0.35)',
             whiteSpace: 'nowrap'
           }}
         >

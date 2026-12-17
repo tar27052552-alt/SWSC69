@@ -13,7 +13,7 @@ import { PageHeader, TabBar } from '../components/ui/CouncilUI';
 import AdminGpsSettings from '../components/AdminGpsSettings';
 
 const ROLE_LABELS = { admin: 'ผู้ดูแลระบบ', president: 'ประธานสภาฯ', dept_head: 'หัวหน้าฝ่าย', member: 'สมาชิก' };
-const ROLE_BADGE  = { admin: 'badge-purple', president: 'badge-purple', dept_head: 'badge-blue', member: 'badge-green' };
+const ROLE_BADGE  = { admin: 'badge-purple', president: 'badge-purple', dept_head: 'badge-yellow', member: 'badge-green' };
 const DEPT_COLORS = { 1:'#e8f5e9',2:'#fce4ec',3:'#e0f7fa',4:'#fff8e1',5:'#fce4ec',6:'#e0f7fa',7:'#ede7f6',8:'#f1f8e9',9:'#fff3e0',10:'#e0f2f1' };
 const DEPT_TEXT   = { 1:'#2e7d32',2:'#880e4f',3:'#00838f',4:'#f57f17',5:'#880e4f',6:'#006064',7:'#4527a0',8:'#558b2f',9:'#e65100',10:'#004d40' };
 const AVATAR_COLORS = ['#00bcd4','#e91e63','#43a047','#f9a825','#ec407a','#00acc1','#7e57c2','#7cb342','#fb8c00','#26a69a'];
@@ -21,7 +21,8 @@ const AVATAR_COLORS = ['#00bcd4','#e91e63','#43a047','#f9a825','#ec407a','#00acc
 const initForm = { name:'', nickname:'', studentId:'', phone:'', password:'', role: ROLES.MEMBER, deptId:'', position:'', profileImage:'', banned: false };
 
 export default function AdminPage() {
-  const { isAdmin, user } = useAuth();
+  const { isAdmin, isPresident, user } = useAuth();
+  const canAccess = Boolean(isAdmin || isPresident);
   const [searchParams, setSearchParams] = useSearchParams();
   const [adminTab, setAdminTab] = useState(searchParams.get('tab') === 'gps' ? 'gps' : 'users');
   const [users, setUsers] = useState([]);
@@ -34,30 +35,45 @@ export default function AdminPage() {
   const [editUser, setEditUser] = useState(null);
   const [form, setForm] = useState(initForm);
 
+  const mapUserRow = (r) => ({
+    id: r.id,
+    name: r.name,
+    nickname: r.nickname,
+    studentId: r.student_id || '',
+    phone: r.phone || '',
+    deptId: r.dept_id,
+    role: r.role,
+    position: r.position,
+    avatar: r.avatar || r.nickname?.substring(0, 1) || r.name?.charAt(0) || 'U',
+    profileImage: r.avatar && r.avatar.length > 50 ? r.avatar : null,
+    avatarColor: r.avatar_color || AVATAR_COLORS[0],
+    banned: r.banned || false,
+  });
+
   const loadUsers = async () => {
     setLoading(true);
     try {
       setDbError('');
-      const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'list' } });
-      if (error) throw error;
-      const rows = data?.users || [];
-      const mapped = (rows || []).map(r => {
-        return {
-          id: r.id,
-          name: r.name,
-          nickname: r.nickname,
-          studentId: r.student_id,
-          phone: r.phone || '',
-          deptId: r.dept_id,
-          role: r.role,
-          position: r.position,
-          avatar: r.avatar || r.nickname?.substring(0, 1) || r.name?.charAt(0) || 'U',
-          profileImage: r.avatar && r.avatar.length > 50 ? r.avatar : null,
-          avatarColor: r.avatar_color || AVATAR_COLORS[0],
-          banned: r.banned || false,
-        };
-      });
-      setUsers(mapped);
+      let rows = null;
+      if (isAdmin) {
+        try {
+          const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'list' } });
+          if (!error && Array.isArray(data?.users)) {
+            rows = data.users;
+          }
+        } catch {
+          // fall back to direct users table query below
+        }
+      }
+      if (!rows) {
+        const { data: fallbackRows, error: fallbackError } = await supabase
+          .from('users')
+          .select('id, name, nickname, dept_id, role, position, avatar_color')
+          .order('nickname', { ascending: true });
+        if (fallbackError) throw fallbackError;
+        rows = fallbackRows || [];
+      }
+      setUsers(rows.map(mapUserRow));
     } catch (e) {
       setDbError(e?.message || 'โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ');
     } finally {
@@ -66,12 +82,12 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    if (isAdmin) {
+    if (canAccess) {
       Promise.resolve().then(() => {
         loadUsers();
       });
     }
-  }, [isAdmin]);
+  }, [canAccess, isAdmin]);
 
   const filteredUsers = useMemo(() => {
     return users.filter(u => {
@@ -99,17 +115,18 @@ export default function AdminPage() {
     return { total, adminCount, leadershipCount, bannedCount };
   }, [users]);
 
-  if (!isAdmin) return (
+  if (!canAccess) return (
     <div style={{ textAlign:'center', padding:'80px 20px', color:'var(--text-muted)' }}>
       <ShieldAlert size={56} style={{ color: 'var(--danger)', marginBottom: 16 }} />
       <div style={{ fontWeight: 800, fontSize: 18, color: 'var(--text)' }}>ไม่มีสิทธิ์เข้าถึงส่วนผู้ดูแลระบบ</div>
-      <div style={{ fontSize: 13, marginTop: 4 }}>ส่วนนี้อนุญาตเฉพาะบัญชีผู้ดูแลระบบ (Admin) เท่านั้น</div>
+      <div style={{ fontSize: 13, marginTop: 4 }}>ส่วนนี้อนุญาตเฉพาะผู้ดูแลระบบ (Admin) หรือประธานสภาฯ เท่านั้น</div>
     </div>
   );
 
-  const openAdd = () => { setEditUser(null); setForm(initForm); setModal(true); };
+  const openAdd = () => { if (!isAdmin) return; setEditUser(null); setForm(initForm); setModal(true); };
   
   const openEdit = async u => {
+    if (!isAdmin) return;
     setEditUser(u);
     setForm({ name:u.name, nickname:u.nickname, studentId:u.studentId, phone:u.phone||'', password:'', role:u.role, deptId:u.deptId||'', position:u.position, profileImage: u.profileImage || '', banned: u.banned || false });
     setModal(true);
@@ -117,6 +134,7 @@ export default function AdminPage() {
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
+    if (!isAdmin) return;
     if (!form.name.trim()) {
       alert('กรุณากรอกชื่อ-นามสกุล');
       return;
@@ -157,6 +175,7 @@ export default function AdminPage() {
   };
 
   const handleDelete = async (u) => {
+    if (!isAdmin) return;
     if (!confirm(`ยืนยันปิดใช้งานสมาชิก "${u.name} (${u.nickname})" ออกจากระบบหรือไม่?\n\nสมาชิกจะเข้าสู่ระบบไม่ได้ โดยเก็บประวัติการเงิน การเช็คชื่อ และรายงานเวรทั้งหมดไว้`)) return;
     try {
       const { error } = await supabase.functions.invoke('admin-users', {
@@ -171,6 +190,7 @@ export default function AdminPage() {
   };
 
   const handleCleanupOrphanedData = async () => {
+    if (!isAdmin) return;
     setLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'list' } });
@@ -213,7 +233,7 @@ export default function AdminPage() {
         title="จัดการสมาชิก สิทธิ์ & พิกัดโรงเรียน"
         subtitle="บริหารจัดการข้อมูลสมาชิก กำหนดบทบาทสิทธิ์ (Role) และตั้งค่าพิกัด GPS สำหรับเช็คชื่อ"
         actions={
-          adminTab === 'users' && (
+          adminTab === 'users' && isAdmin && (
             <>
               <button
                 onClick={handleCleanupOrphanedData}
@@ -263,7 +283,7 @@ export default function AdminPage() {
       {/* ── STATS CARDS ── */}
       <div className="stats-row" style={{ marginBottom: 24 }}>
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#e0e7ff', color: 'var(--primary)' }}>
+          <div className="stat-icon-box" style={{ background: '#f3e8ff', color: 'var(--primary)' }}>
             <Users size={22} />
           </div>
           <div>
@@ -283,7 +303,7 @@ export default function AdminPage() {
         </div>
 
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#eff6ff', color: '#3b82f6' }}>
+          <div className="stat-icon-box" style={{ background: '#fef3c7', color: '#b45309' }}>
             <Award size={22} />
           </div>
           <div>
@@ -355,14 +375,14 @@ export default function AdminPage() {
             </button>
             <button
               onClick={() => setFilterRole(ROLES.PRESIDENT)}
-              className={`badge ${filterRole === ROLES.PRESIDENT ? 'badge-blue' : 'badge-gray'}`}
+              className={`badge ${filterRole === ROLES.PRESIDENT ? 'badge-purple' : 'badge-gray'}`}
               style={{ cursor: 'pointer', padding: '6px 14px', fontSize: 12.5, transition: 'var(--transition)' }}
             >
               ประธานสภาฯ ({users.filter(u => u.role === ROLES.PRESIDENT).length})
             </button>
             <button
               onClick={() => setFilterRole(ROLES.DEPT_HEAD)}
-              className={`badge ${filterRole === ROLES.DEPT_HEAD ? 'badge-blue' : 'badge-gray'}`}
+              className={`badge ${filterRole === ROLES.DEPT_HEAD ? 'badge-yellow' : 'badge-gray'}`}
               style={{ cursor: 'pointer', padding: '6px 14px', fontSize: 12.5, transition: 'var(--transition)' }}
             >
               หัวหน้าฝ่าย ({users.filter(u => u.role === ROLES.DEPT_HEAD).length})
@@ -407,7 +427,7 @@ export default function AdminPage() {
                     <th>ฝ่าย / ตำแหน่ง</th>
                     <th>สิทธิ์ในระบบ (Role)</th>
                     <th>สถานะ</th>
-                    <th style={{ textAlign: 'right' }}>จัดการ</th>
+                    {isAdmin && <th style={{ textAlign: 'right' }}>จัดการ</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -489,6 +509,7 @@ export default function AdminPage() {
                           )}
                         </td>
 
+                        {isAdmin && (
                         <td style={{ textAlign: 'right' }}>
                           <div style={{ display: 'inline-flex', gap: 6 }}>
                             <button
@@ -508,6 +529,7 @@ export default function AdminPage() {
                             </button>
                           </div>
                         </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -519,7 +541,7 @@ export default function AdminPage() {
       </div>
 
       {/* ── ADD / EDIT USER MODAL ── */}
-      {modal && (
+      {isAdmin && modal && (
         <div className="modal-overlay">
           <div className="modal-box" style={{ maxWidth: 580 }}>
             <div className="modal-header">

@@ -8,7 +8,7 @@ import { supabase } from '../supabaseClient';
 import CameraCapture from '../components/CameraCapture';
 import { uploadFileToDrive, transformGoogleDriveUrl } from '../lib/googleDriveUpload';
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
-import { resolveEffectiveSubstitute } from '../lib/dutyHelper';
+import { resolveEffectiveSubstitute, getSchoolDayStatus } from '../lib/dutyHelper';
 
 const TH_DAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
 const toGregorianStr = thaiToday;
@@ -177,15 +177,15 @@ export default function CheckInPage() {
   }, [user]);
 
   const todayStr = thaiToday(currentDate);
-  
-  let todayDayName = TH_DAYS[currentDate.getDay()];
-  const subMatch = substituteDates.find(s => (typeof s === 'string' ? s : s.date) === todayStr);
-  if (subMatch && typeof subMatch !== 'string' && subMatch.replaceDay) {
-    todayDayName = subMatch.replaceDay;
-  }
+  const dayStatus = getSchoolDayStatus(todayStr, {
+    enabled_days: enabledDays,
+    disabled_dates: disabledDates,
+    substitute_dates: substituteDates,
+  });
+  const todayDayName = dayStatus.effectiveDayName || TH_DAYS[currentDate.getDay()];
 
   const isBeforeStart = startDate && todayStr < startDate;
-  const isEnabledToday = isEventCheck || (enabledDays.includes(todayDayName) && !disabledDates.includes(todayStr) && !isBeforeStart);
+  const isEnabledToday = isEventCheck || (dayStatus.isOpen && !isBeforeStart);
 
   const getDistance = (lat1, lon1, lat2, lon2) => {
     const R = 6371e3;
@@ -441,6 +441,7 @@ export default function CheckInPage() {
       console.error('Error submitting attendance and logging auto-fine:', err);
       alert('เกิดข้อผิดพลาด: ' + err.message);
     } finally {
+      isSubmitting.current = false;
       setSubmitting(false);
     }
   };
@@ -448,8 +449,8 @@ export default function CheckInPage() {
   if (user?.role === 'admin' || user?.nickname === 'แอดมิน') {
     return (
       <div style={{ maxWidth: 500, margin: '0 auto', textAlign: 'center', paddingTop: 40 }}>
-        <CheckCircle size={64} color="#00bcd4" style={{ margin: '0 auto' }} />
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: '#37474f', marginTop: 16 }}>
+        <CheckCircle size={64} color="#6b21a8" style={{ margin: '0 auto' }} />
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: '#1e0a2e', marginTop: 16 }}>
           บัญชีผู้ดูแลระบบ
         </h2>
         <div style={{ fontSize: 14, color: '#757575', marginTop: 8 }}>
@@ -489,11 +490,11 @@ export default function CheckInPage() {
   if (isExemptToday && (!checkInState || checkInState.status === 'activity')) {
     return (
       <div style={{ maxWidth: 500, margin: '0 auto', textAlign: 'center', paddingTop: 40 }}>
-        <CheckCircle size={64} color="#00bcd4" style={{ margin: '0 auto' }} />
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: '#00838f', marginTop: 16 }}>
+        <CheckCircle size={64} color="#6b21a8" style={{ margin: '0 auto' }} />
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: '#4a1270', marginTop: 16 }}>
           วันนี้คุณได้รับยกเว้นเช็คชื่อจากกิจกรรม
         </h2>
-        <div style={{ fontSize: 15, fontWeight: 600, color: '#00bcd4', marginTop: 8 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: '#6b21a8', marginTop: 8 }}>
           {eventContext?.title || todayEventTitle || 'กิจกรรมที่ได้รับยกเว้น'}
         </div>
         <div style={{ fontSize: 14, color: '#757575', marginTop: 8 }}>
@@ -526,9 +527,9 @@ export default function CheckInPage() {
       titleText = 'คุณขาดแถว!';
       titleColor = '#616161';
     } else if (checkInState.status === 'activity') {
-      icon = <CheckCircle size={64} color="#00bcd4" style={{ margin: '0 auto' }} />;
+      icon = <CheckCircle size={64} color="#6b21a8" style={{ margin: '0 auto' }} />;
       titleText = 'วันนี้คุณได้รับยกเว้นเช็คชื่อจากกิจกรรม';
-      titleColor = '#00838f';
+      titleColor = '#4a1270';
     } else if (checkInState.status === 'not_required') {
       icon = <CheckCircle size={64} color="#455a64" style={{ margin: '0 auto' }} />;
       titleText = 'ได้รับการยกเว้น';
@@ -569,20 +570,20 @@ export default function CheckInPage() {
         {step === 0 && (
           loadingSettings ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '20px 0' }}>
-              <div style={{ width: 40, height: 40, border: '4px solid #f3f3f3', borderTop: '4px solid #00bcd4', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+              <div style={{ width: 40, height: 40, border: '4px solid #f3e8ff', borderTop: '4px solid #6b21a8', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
               <div style={{ fontSize: 14, color: '#757575' }}>กำลังตรวจสอบการตั้งค่าระบบ...</div>
             </div>
           ) : !isEnabledToday ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '20px 10px' }}>
               <AlertTriangle size={56} color="#e53935" />
               <div>
-                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#37474f', margin: 0 }}>
-                  {isBeforeStart ? 'ยังไม่ถึงกำหนดเริ่มระบบเช็คชื่อ' : 'วันนี้ไม่ได้เปิดระบบเช็คชื่อสภานักเรียน'}
+                <h3 style={{ fontSize: 18, fontWeight: 700, color: '#1e0a2e', margin: 0 }}>
+                  {isBeforeStart ? 'ยังไม่ถึงกำหนดเริ่มระบบเช็คชื่อ' : 'วันนี้เป็นวันหยุด — งดเช็คชื่อเข้าโรงเรียน'}
                 </h3>
-                <p style={{ fontSize: 13, color: '#757575', marginTop: 8, lineHeight: 1.5 }}>
+                <p style={{ fontSize: 13, color: '#5b4d6e', marginTop: 8, lineHeight: 1.5 }}>
                   {isBeforeStart 
                     ? `ฝ่ายปกครองได้ตั้งค่ากำหนดเริ่มเปิดระบบเช็คชื่อในวันที่ ${new Date(startDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}`
-                    : `ฝ่ายปกครองได้ปิดระบบการเช็คชื่อเข้าแถวในวันนี้ (วัน${todayDayName}ที่ ${currentDate.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })})`
+                    : `${dayStatus.reason || 'งดเช็คชื่อและเวรประจำวัน'} (วัน${todayDayName}ที่ ${currentDate.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })})`
                   }
                 </p>
               </div>
@@ -634,7 +635,7 @@ export default function CheckInPage() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-              <MapPin size={48} color="#00bcd4" />
+              <MapPin size={48} color="#6b21a8" />
               <div style={{ fontSize: 14, color: '#616161' }}>
                 {isEventCheck ? `${eventContext.title} · เปิด ${eventContext.opens_at} · เริ่มสาย ${eventContext.late_at} · ปิด ${eventContext.closes_at} · ${eventContext.requires_gps ? 'ตรวจ GPS ในโรงเรียน' : 'ไม่บังคับ GPS'}` : 'ระบบจะทำการตรวจสอบพิกัด GPS ว่าคุณอยู่ในบริเวณโรงเรียนหรือไม่'} (รัศมี {schoolRadius} ม.) จากนั้นให้ถ่ายภาพเซลฟี่ด้วยกล้องสดเพื่อยืนยันตัวตน
               </div>
@@ -647,7 +648,7 @@ export default function CheckInPage() {
 
         {step === 1 && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, padding: '20px 0' }}>
-            <div style={{ width: 60, height: 60, border: '5px solid #f3f3f3', borderTop: '5px solid #00bcd4', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+            <div style={{ width: 60, height: 60, border: '5px solid #f3e8ff', borderTop: '5px solid #6b21a8', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
             <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
             <div>
               <div style={{ fontWeight: 600, fontSize: 16 }}>กำลังดึงตำแหน่ง GPS...</div>
@@ -658,7 +659,7 @@ export default function CheckInPage() {
 
         {step === 2 && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20 }}>
-            <div style={{ fontSize: 13, background: '#e0f7fa', color: '#00838f', padding: '8px 16px', borderRadius: 20, fontWeight: 500 }}>
+            <div style={{ fontSize: 13, background: '#f3e8ff', color: '#4a1270', padding: '8px 16px', borderRadius: 20, fontWeight: 600 }}>
               ✓ ตำแหน่งผ่านเกณฑ์ ({distanceInfo})
             </div>
             

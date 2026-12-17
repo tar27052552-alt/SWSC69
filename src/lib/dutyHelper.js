@@ -92,3 +92,67 @@ export function resolveEffectiveSubstitute(originalNickname, swapsForDay = []) {
 export function resolveEffectiveMemberList(members = [], swapsForDayAndType = []) {
   return (members || []).map(m => resolveEffectiveSubstitute(m, swapsForDayAndType));
 }
+
+function parseSettingArray(val, fallback = []) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Determines whether a given YYYY-MM-DD date is an open school day or a holiday/off-day
+ * based on `attendance_settings` (substitute_dates, disabled_dates, enabled_days).
+ */
+export function getSchoolDayStatus(dateStr, settingsMap = {}) {
+  const thaiDay = getThaiDayFromDateStr(dateStr);
+  const substituteDates = parseSettingArray(settingsMap?.substitute_dates, []);
+  const subEntry = substituteDates.find((item) => (typeof item === 'string' ? item : item?.date) === dateStr);
+  if (subEntry) {
+    const replaceDay = typeof subEntry === 'object' && subEntry?.replaceDay ? subEntry.replaceDay : thaiDay;
+    return {
+      isOpen: true,
+      isHoliday: false,
+      isSubstitute: true,
+      effectiveDayName: replaceDay || thaiDay,
+      reason: 'วันเรียนชดเชย',
+    };
+  }
+
+  const disabledDates = parseSettingArray(settingsMap?.disabled_dates, []);
+  const disabledEntry = disabledDates.find((item) => (typeof item === 'string' ? item : item?.date) === dateStr);
+  if (disabledEntry) {
+    return {
+      isOpen: false,
+      isHoliday: true,
+      isSubstitute: false,
+      effectiveDayName: thaiDay,
+      reason: (typeof disabledEntry === 'object' && disabledEntry?.reason) || 'วันหยุดพิเศษ (งดเช็คชื่อและเวรประจำวัน)',
+    };
+  }
+
+  const enabledDays = parseSettingArray(settingsMap?.enabled_days, ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์']);
+  if (!enabledDays.includes(thaiDay)) {
+    return {
+      isOpen: false,
+      isHoliday: true,
+      isSubstitute: false,
+      effectiveDayName: thaiDay,
+      reason: 'วันหยุดประจำสัปดาห์ (งดเช็คชื่อและเวรประจำวัน)',
+    };
+  }
+
+  return {
+    isOpen: true,
+    isHoliday: false,
+    isSubstitute: false,
+    effectiveDayName: thaiDay,
+    reason: '',
+  };
+}

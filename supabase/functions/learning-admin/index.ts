@@ -51,14 +51,14 @@ Deno.serve(async req => {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data: authData, error: authError } = await caller.auth.getUser();
-    if (authError || !authData.user) return fail('เซสชันหมดอายุ', 401);
+    const { data: authData, error: authError } = await caller.auth.getUser(token);
+    if (authError || !authData.user) return fail('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่', 401);
     const admin = getAdminClient();
     const { data: councilAdmin, error: roleError } = await admin.from('users')
       .select('id,role,banned').eq('auth_user_id', authData.user.id).maybeSingle();
     if (roleError) throw roleError;
-    if (councilAdmin?.role !== 'admin' || councilAdmin.banned === true) {
-      return fail('เฉพาะผู้ดูแลระบบ', 403);
+    if (!['admin', 'president'].includes(councilAdmin?.role || '') || councilAdmin?.banned === true) {
+      return fail('เฉพาะผู้ดูแลระบบหรือประธานสภาฯ', 403);
     }
 
     const body = await req.json();

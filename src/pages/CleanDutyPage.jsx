@@ -176,7 +176,7 @@ export default function CleanDutyPage() {
   if (loadingSettings || loadingDuty) {
     return (
       <div style={{ maxWidth: 500, margin: '0 auto', textAlign: 'center', paddingTop: 40 }}>
-        <div style={{ width: 40, height: 40, border: '4px solid #f3f3f3', borderTop: '4px solid #00bcd4', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto' }} />
+        <div style={{ width: 40, height: 40, border: '4px solid #f3e8ff', borderTop: '4px solid #6b21a8', borderRadius: '50%', animation: 'spin 1s linear infinite', margin: '0 auto' }} />
         <div style={{ fontSize: 14, color: '#757575', marginTop: 12 }}>กำลังตรวจสอบข้อมูลเวรวันนี้...</div>
       </div>
     );
@@ -204,7 +204,7 @@ export default function CleanDutyPage() {
   if (user?.role === 'admin' || user?.nickname === 'แอดมิน') {
     return (
       <div style={{ maxWidth: 500, margin: '0 auto', textAlign: 'center', paddingTop: 40 }}>
-        <CheckCircle size={64} color="#00bcd4" style={{ margin: '0 auto' }} />
+        <CheckCircle size={64} color="#6b21a8" style={{ margin: '0 auto' }} />
         <h2 style={{ fontSize: 22, fontWeight: 700, color: '#37474f', marginTop: 16 }}>
           บัญชีผู้ดูแลระบบ
         </h2>
@@ -268,8 +268,8 @@ export default function CleanDutyPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
               {dutyMembers.map((n, i) => (
                 <span key={i} style={{
-                  background: '#e0f7fa',
-                  color: '#00838f',
+                  background: '#f3e8ff',
+                  color: '#4a1270',
                   border: '1px solid #b2ebf2',
                   borderRadius: 4, 
                   padding: '4px 10px', 

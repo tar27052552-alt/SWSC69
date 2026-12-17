@@ -263,10 +263,10 @@ export default function MyStats() {
               </div>
               <div style={{ fontWeight:700, fontSize:15, marginBottom:2 }}>{user?.name}</div>
               <div style={{ fontSize:12, color:'#9e9e9e' }}>"{user?.nickname}" · {user?.studentId}</div>
-              <div style={{ fontSize:13, fontWeight:600, color:'#00bcd4', margin:'8px 0' }}>{user?.position}</div>
+              <div style={{ fontSize:13, fontWeight:600, color:'#6b21a8', margin:'8px 0' }}>{user?.position}</div>
               {dept && <span className="badge" style={{ background: dept.bg, color: dept.color, borderRadius:3 }}>{dept.name}</span>}
               {!dept && user?.role==='admin' && <span className="badge badge-purple">ผู้ดูแลระบบ</span>}
-              {!dept && user?.role==='president' && <span className="badge" style={{ background: '#6366f1', color: 'white', borderRadius:3 }}>ประธานสภาฯ</span>}
+              {!dept && user?.role==='president' && <span className="badge" style={{ background: 'linear-gradient(135deg, #4a1270, #6b21a8)', color: 'white', borderRadius:6 }}>ประธานสภาฯ</span>}
             </div>
             <div style={{ padding:'12px 16px' }}>
               <div style={{ fontSize:12, color:'#9e9e9e', marginBottom:4 }}>เบอร์โทรศัพท์</div>
@@ -357,7 +357,7 @@ export default function MyStats() {
                     <span style={{ fontSize: 24, color: user?.avatarColor || '#9e9e9e' }}>{editForm.avatar || user?.avatar}</span>
                   )}
                 </div>
-                <label style={{ fontSize: 12, color: '#00bcd4', cursor: 'pointer', fontWeight: 600 }}>
+                <label style={{ fontSize: 12, color: '#6b21a8', cursor: 'pointer', fontWeight: 600 }}>
                   📸 อัปโหลดรูปภาพใหม่
                   <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'none' }} />
                 </label>

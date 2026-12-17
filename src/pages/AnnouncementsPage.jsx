@@ -290,7 +290,7 @@ export default function AnnouncementsPage() {
       {/* ── STATS CARDS ── */}
       <div className="stats-row" style={{ marginBottom: 24 }}>
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#e0e7ff', color: 'var(--primary)' }}>
+          <div className="stat-icon-box" style={{ background: '#f3e8ff', color: 'var(--primary)' }}>
             <Layers size={22} />
           </div>
           <div>
@@ -333,7 +333,7 @@ export default function AnnouncementsPage() {
       {/* ── FORM SECTION (MODAL / INLINE CARD) ── */}
       {showFormModal && (
         <div className="card" style={{ marginBottom: 28, border: '2px solid var(--primary-light)', animation: 'fadeIn 0.25s ease' }}>
-          <div className="card-header" style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.06), rgba(139,92,246,0.06))' }}>
+          <div className="card-header" style={{ background: 'linear-gradient(135deg, #faf5ff 0%, #fffdf5 100%)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {editingAnnId ? <Edit2 size={16} /> : <Plus size={16} />}

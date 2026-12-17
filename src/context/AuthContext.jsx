@@ -47,21 +47,21 @@ function CustomModalAlert({ title, message, type, onClose }) {
     success: <CheckCircle2 size={32} style={{ color: '#10b981' }} />,
     error: <XCircle size={32} style={{ color: '#ef4444' }} />,
     warning: <AlertTriangle size={32} style={{ color: '#f59e0b' }} />,
-    info: <Info size={32} style={{ color: '#3b82f6' }} />
+    info: <Info size={32} style={{ color: '#6b21a8' }} />
   };
 
   const bgColors = {
     success: '#e8f5e9',
     error: '#ffebee',
-    warning: '#fffde7',
-    info: '#e3f2fd'
+    warning: '#fffbeb',
+    info: '#f3e8ff'
   };
 
   const buttonColors = {
     success: '#2e7d32',
     error: '#c62828',
-    warning: '#f57f17',
-    info: '#1565c0'
+    warning: '#d97706',
+    info: 'linear-gradient(135deg, #4a1270, #6b21a8)'
   };
 
   // Strip emojis from the message if they exist since we now have a gorgeous header icon
@@ -149,7 +149,7 @@ function CustomModalAlert({ title, message, type, onClose }) {
         {/* Action Button */}
         <button 
           style={{
-            background: buttonColors[type] || '#3b82f6',
+            background: buttonColors[type] || 'linear-gradient(135deg, #4a1270, #6b21a8)',
             color: '#ffffff',
             border: 'none',
             borderRadius: '10px',

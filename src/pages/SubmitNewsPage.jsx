@@ -12,8 +12,8 @@ const TagList = ({ names }) => {
     <div style={{ display:'flex', flexWrap:'wrap', gap:4 }}>
       {safeNames.map((n,i) => (
         <span key={i} style={{
-          background: n==='–' ? 'transparent' : '#e0f7fa',
-          color: n==='–' ? '#bdbdbd' : '#00838f',
+          background: n==='–' ? 'transparent' : '#f3e8ff',
+          color: n==='–' ? '#bdbdbd' : '#6b21a8',
           border: n==='–' ? '1px dashed #e0e0e0' : '1px solid #b2ebf2',
           borderRadius:6, padding:'2px 8px', fontSize:12, fontWeight:600,
         }}>{n}</span>
@@ -414,7 +414,7 @@ export default function SubmitNewsPage() {
       )}
 
       {/* ── DUTY MEMBER BANNER ── */}
-      <div className="card" style={{ marginBottom: 24, background: 'linear-gradient(135deg, #eff6ff, #e0f2fe)', border: '1px solid #bae6fd' }}>
+      <div className="card" style={{ marginBottom: 24, background: 'linear-gradient(135deg, #faf5ff, #fffbeb)', border: '1px solid #e9d5ff' }}>
         <div className="card-body" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div style={{
             width: 48, height: 48, borderRadius: 14, background: 'white',
@@ -424,16 +424,16 @@ export default function SubmitNewsPage() {
             <Calendar size={24} />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 800, fontSize: 15, color: '#0369a1', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontWeight: 800, fontSize: 15, color: '#4a1270', display: 'flex', alignItems: 'center', gap: 8 }}>
               <span>เวรส่งข่าววัน{tomorrowKey} — {tomorrowDateStr}</span>
               {isMyDutyTomorrow && <span className="badge badge-purple">เวรของคุณ!</span>}
             </div>
-            <div style={{ fontSize: 13, color: '#0284c7', marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 13, color: '#6b21a8', marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {hasDutyTomorrow ? (
                 <>
                   <span>ผู้รับผิดชอบหาข่าวพรุ่งนี้:</span>
                   <TagList names={dutyMembersList} />
-                  <span style={{ fontSize: 11.5, color: '#0369a1', opacity: 0.8, marginLeft: 4 }}>(ต้องการเพียง 1 คนส่งข่าวต่อวัน)</span>
+                  <span style={{ fontSize: 11.5, color: '#5b4d6e', opacity: 0.85, marginLeft: 4 }}>(ต้องการเพียง 1 คนส่งข่าวต่อวัน)</span>
                 </>
               ) : (
                 <span style={{ color: '#64748b' }}>ไม่มีเวรส่งข่าวพรุ่งนี้ (วันหยุด/ไม่มีตารางเวร)</span>
@@ -454,7 +454,7 @@ export default function SubmitNewsPage() {
             {isContentSubmitted ? (
               <span className="badge badge-green">ส่งเนื้อหาแล้ว</span>
             ) : isTopicSet ? (
-              <span className="badge badge-cyan">พร้อมกรอกเนื้อหา</span>
+              <span className="badge badge-purple">พร้อมกรอกเนื้อหา</span>
             ) : (
               <span className="badge badge-orange">รอหัวข้อจาก PR</span>
             )}

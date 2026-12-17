@@ -490,7 +490,7 @@ export default function ManagePoliciesPage() {
                 onClick={handleCopySql}
                 className="btn btn-sm"
                 style={{
-                  background: copiedSql ? '#10b981' : '#4f46e5',
+                  background: copiedSql ? '#10b981' : 'linear-gradient(135deg, #4a1270, #6b21a8)',
                   color: '#fff',
                   border: 'none',
                   display: 'inline-flex',
@@ -555,7 +555,7 @@ export default function ManagePoliciesPage() {
       {/* ── STATS CARDS ── */}
       <div className="stats-row" style={{ marginBottom: 24 }}>
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#e0e7ff', color: 'var(--primary)' }}>
+          <div className="stat-icon-box" style={{ background: '#f3e8ff', color: 'var(--primary)' }}>
             <Layers size={22} />
           </div>
           <div>
@@ -585,7 +585,7 @@ export default function ManagePoliciesPage() {
         </div>
 
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#eff6ff', color: '#3b82f6' }}>
+          <div className="stat-icon-box" style={{ background: '#fef3c7', color: '#b45309' }}>
             <BarChart2 size={22} />
           </div>
           <div>
@@ -598,7 +598,7 @@ export default function ManagePoliciesPage() {
       {/* ── FORM SECTION (MODAL / INLINE CARD) ── */}
       {showFormModal && (
         <div className="card" style={{ marginBottom: 28, border: '2px solid var(--primary-light)', animation: 'fadeIn 0.25s ease' }}>
-          <div className="card-header" style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.06), rgba(139,92,246,0.06))' }}>
+          <div className="card-header" style={{ background: 'linear-gradient(135deg, #faf5ff 0%, #fffdf5 100%)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {editingId ? <Edit2 size={16} /> : <Plus size={16} />}
@@ -838,7 +838,7 @@ export default function ManagePoliciesPage() {
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`badge ${isSelected ? 'badge-blue' : 'badge-gray'}`}
+                  className={`badge ${isSelected ? 'badge-purple' : 'badge-gray'}`}
                   style={{ cursor: 'pointer', padding: '6px 14px', fontSize: 12.5, transition: 'var(--transition)', whiteSpace: 'nowrap' }}
                 >
                   {cat} ({count})

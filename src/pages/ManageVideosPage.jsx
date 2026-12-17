@@ -366,7 +366,7 @@ export default function ManageVideosPage() {
       {/* ── STATS CARDS ── */}
       <div className="stats-row" style={{ marginBottom: 24 }}>
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#e0e7ff', color: 'var(--primary)' }}>
+          <div className="stat-icon-box" style={{ background: '#f3e8ff', color: 'var(--primary)' }}>
             <Film size={22} />
           </div>
           <div>
@@ -386,7 +386,7 @@ export default function ManageVideosPage() {
         </div>
 
         <div className="stat-box">
-          <div className="stat-icon-box" style={{ background: '#eff6ff', color: '#3b82f6' }}>
+          <div className="stat-icon-box" style={{ background: '#fef3c7', color: '#b45309' }}>
             <HardDrive size={22} />
           </div>
           <div>
@@ -409,7 +409,7 @@ export default function ManageVideosPage() {
       {/* ── FORM SECTION (MODAL / INLINE CARD) ── */}
       {showFormModal && (
         <div className="card" style={{ marginBottom: 28, border: '2px solid var(--primary-light)', animation: 'fadeIn 0.25s ease' }}>
-          <div className="card-header" style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.06), rgba(139,92,246,0.06))' }}>
+          <div className="card-header" style={{ background: 'linear-gradient(135deg, #faf5ff 0%, #fffdf5 100%)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {editingId ? <Edit2 size={16} /> : <Plus size={16} />}
@@ -684,14 +684,14 @@ export default function ManageVideosPage() {
             </button>
             <button
               onClick={() => setActiveTab('drive')}
-              className={`badge ${activeTab === 'drive' ? 'badge-blue' : 'badge-gray'}`}
+              className={`badge ${activeTab === 'drive' ? 'badge-purple' : 'badge-gray'}`}
               style={{ cursor: 'pointer', padding: '6px 14px', fontSize: 12.5, transition: 'var(--transition)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <HardDrive size={14} /> Google Drive ({stats.driveCount})
             </button>
             <button
               onClick={() => setActiveTab('other')}
-              className={`badge ${activeTab === 'other' ? 'badge-cyan' : 'badge-gray'}`}
+              className={`badge ${activeTab === 'other' ? 'badge-yellow' : 'badge-gray'}`}
               style={{ cursor: 'pointer', padding: '6px 14px', fontSize: 12.5, transition: 'var(--transition)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
               <Globe size={14} /> Facebook / อื่นๆ ({stats.total - stats.ytCount - stats.driveCount})
@@ -805,7 +805,7 @@ export default function ManageVideosPage() {
                         onClick={() => setPreviewVideo({ title: vid.title, embedUrl, rawUrl: vid.video_url })}
                         style={{
                           position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-                          width: 48, height: 48, borderRadius: '50%', background: 'rgba(99,102,241,0.9)',
+                          width: 48, height: 48, borderRadius: '50%', background: 'linear-gradient(135deg, rgba(74,18,112,0.92), rgba(107,33,168,0.92))',
                           color: 'white', border: 'none', cursor: 'pointer',
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                           boxShadow: '0 4px 16px rgba(0,0,0,0.4)',

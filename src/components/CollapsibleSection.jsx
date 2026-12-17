@@ -37,8 +37,8 @@ export default function CollapsibleSection({
           <div
             style={{
               border: 'none',
-              background: isOpen ? '#e0f7fa' : '#f1f5f9',
-              color: isOpen ? '#00838f' : '#64748b',
+              background: isOpen ? '#f3e8ff' : '#f1f5f9',
+              color: isOpen ? '#6b21a8' : '#64748b',
               borderRadius: '50%',
               width: 28,
               height: 28,
@@ -63,7 +63,7 @@ export default function CollapsibleSection({
             </span>
           )}
 
-          <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 12, background: isOpen ? '#e0f7fa' : '#f1f5f9', color: isOpen ? '#00838f' : '#64748b', fontWeight: 600 }}>
+          <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 12, background: isOpen ? '#f3e8ff' : '#f1f5f9', color: isOpen ? '#6b21a8' : '#64748b', fontWeight: 600 }}>
             {isOpen ? 'ขยายอยู่' : 'ย่อเก็บอยู่'}
           </span>
         </div>

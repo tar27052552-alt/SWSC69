@@ -28,8 +28,8 @@ const OfficePage = lazy(() => import('./pages/OfficePage'));
 const RecreationPage = lazy(() => import('./pages/RecreationPage'));
 const FacilitiesPage = lazy(() => import('./pages/FacilitiesPage'));
 const ReceptionPage = lazy(() => import('./pages/ReceptionPage'));
-const SubmitNewsPage = lazy(() => import('./pages/SubmitNewsPage'));
 const SuggestionsPage = lazy(() => import('./pages/SuggestionsPage'));
+const RequestsHubPage = lazy(() => import('./pages/RequestsHubPage'));
 const ManageVideosPage = lazy(() => import('./pages/ManageVideosPage'));
 const ManagePoliciesPage = lazy(() => import('./pages/ManagePoliciesPage'));
 const LearningAdminPage = lazy(() => import('./pages/LearningAdminPage'));
@@ -74,9 +74,10 @@ function AppRoutes() {
           <Route path="/my-fines" element={<PrivateRoute><MyFinesPage /></PrivateRoute>} />
           <Route path="/schedules" element={<PrivateRoute><SchedulesPage /></PrivateRoute>} />
           <Route path="/calendar" element={<PrivateRoute><CalendarPage /></PrivateRoute>} />
+          <Route path="/requests" element={<PrivateRoute><RequestsHubPage /></PrivateRoute>} />
           <Route path="/suggestions" element={<PrivateRoute><SuggestionsPage /></PrivateRoute>} />
           <Route path="/settings" element={<PrivateRoute><SettingsPage /></PrivateRoute>} />
-          <Route path="/submit-news" element={<PrivateRoute><SubmitNewsPage /></PrivateRoute>} />
+          <Route path="/submit-news" element={<Navigate to="/requests?tab=pr" replace />} />
           <Route path="/admin" element={<PrivateRoute><AdminPage /></PrivateRoute>} />
           <Route path="/admin-announcements" element={<PrivateRoute allowed={(u) => canManageDepartment(u, 5)}><AnnouncementsPage /></PrivateRoute>} />
           <Route path="/admin-videos" element={<PrivateRoute allowed={(u) => canManageDepartment(u, 9)}><ManageVideosPage /></PrivateRoute>} />

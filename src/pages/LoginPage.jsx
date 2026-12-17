@@ -45,7 +45,7 @@ export default function LoginPage() {
     <div style={{
       minHeight: '100vh',
       width: '100vw',
-      background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
+      background: 'linear-gradient(135deg, #f5f3ff 0%, #fafafa 50%, #fffbeb 100%)',
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'center',
@@ -54,63 +54,94 @@ export default function LoginPage() {
       position: 'relative',
       overflow: 'hidden'
     }}>
-      {/* Subtle ambient lighting */}
-      <div style={{ position: 'absolute', top: '-10%', left: '-10%', width: '40vw', height: '40vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(226,232,240,0.6) 0%, rgba(255,255,255,0) 70%)', pointerEvents: 'none' }} />
+      {/* Subtle Royal Purple & Gold ambient lighting */}
+      <div style={{ position: 'absolute', top: '-12%', left: '-10%', width: '44vw', height: '44vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(147,51,234,0.12) 0%, rgba(255,255,255,0) 70%)', pointerEvents: 'none' }} />
+      <div style={{ position: 'absolute', bottom: '-14%', right: '-10%', width: '42vw', height: '42vw', borderRadius: '50%', background: 'radial-gradient(circle, rgba(251,191,36,0.16) 0%, rgba(255,255,255,0) 70%)', pointerEvents: 'none' }} />
 
-      <div style={{ width: '100%', maxWidth: 400, margin: '0 auto', position: 'relative', zIndex: 1 }}>
-        {/* Apple-style Minimal Slate Card */}
+      <div style={{ width: '100%', maxWidth: 410, margin: '0 auto', position: 'relative', zIndex: 1 }}>
+        {/* Royal Purple & Gold Card */}
         <div style={{
           background: '#ffffff',
-          border: '1px solid #e2e8f0',
-          borderRadius: 24,
-          boxShadow: '0 20px 45px -12px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02)',
-          padding: '36px 32px',
+          border: '1px solid #e9dff2',
+          borderTop: '4px solid #fbbf24',
+          borderRadius: 20,
+          boxShadow: '0 12px 36px rgba(74, 18, 112, 0.1)',
+          padding: '34px 30px',
           transition: 'all 0.3s ease'
         }}>
           {/* Logo & Header */}
-          <div style={{ textAlign: 'center', marginBottom: 28 }}>
-            <img
-              src={logoUrl}
-              alt="SWSC Logo"
-              style={{
-                width: 130,
-                height: 'auto',
-                maxHeight: 130,
-                objectFit: 'contain',
-                margin: '0 auto 12px',
-                display: 'block'
-              }}
-            />
+          <div style={{ textAlign: 'center', marginBottom: 26 }}>
+            <div style={{
+              width: 92,
+              height: 92,
+              margin: '0 auto 14px',
+              borderRadius: 22,
+              background: 'linear-gradient(135deg, #faf5ff 0%, #fffbeb 100%)',
+              border: '1.5px solid #e9d5ff',
+              boxShadow: '0 6px 18px rgba(74, 18, 112, 0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 10
+            }}>
+              <img
+                src={logoUrl}
+                alt="SWSC Logo"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  display: 'block'
+                }}
+              />
+            </div>
 
-            <h1 style={{ fontSize: 22, fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', margin: 0 }}>
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '3px 12px',
+              borderRadius: 999,
+              background: 'linear-gradient(135deg, #f3e8ff 0%, #fef3c7 100%)',
+              border: '1px solid #e9d5ff',
+              color: '#4a1270',
+              fontSize: 11,
+              fontWeight: 800,
+              letterSpacing: '0.08em',
+              marginBottom: 10
+            }}>
+              SWSC.OFFICIAL • PORTAL
+            </div>
+
+            <h1 style={{ fontSize: 23, fontWeight: 800, color: '#1e0a2e', letterSpacing: '-0.02em', margin: 0 }}>
               {mustChangePassword ? 'ตั้งรหัสผ่านใหม่' : 'สภานักเรียน'}
             </h1>
-            <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 3, fontWeight: 500 }}>
-              Student Council Portal SWSC69
+            <p style={{ fontSize: 12.5, color: '#5b4d6e', marginTop: 4, fontWeight: 500 }}>
+              ระบบสารสนเทศคณะกรรมการนักเรียน โรงเรียนสรรพวิทยาคม
             </p>
           </div>
 
           {/* Form */}
           {mustChangePassword ? (
             <form onSubmit={handleInitialPasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <p style={{ margin: 0, color: '#475569', fontSize: 13, lineHeight: 1.6 }}>
+              <p style={{ margin: 0, color: '#5b4d6e', fontSize: 13, lineHeight: 1.6 }}>
                 ยืนยันบัญชีเดิมแล้ว กรุณาตั้งรหัสผ่านใหม่อย่างน้อย 8 ตัวอักษรก่อนเริ่มใช้งาน
               </p>
               <div>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#334155', marginBottom: 6, display: 'block' }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#4a1270', marginBottom: 6, display: 'block' }}>
                   รหัสผ่านใหม่
                 </label>
-                <input type="password" className="input-field" value={newPassword}
+                <input type="password" className="input" value={newPassword}
                   onChange={e => setNewPassword(e.target.value)} required minLength={8}
-                  autoComplete="new-password" style={{ height: 48, fontSize: 16, borderRadius: 12, paddingLeft: 14 }} />
+                  autoComplete="new-password" style={{ height: 48, fontSize: 16, paddingLeft: 14, touchAction: 'manipulation' }} />
               </div>
               <div>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#334155', marginBottom: 6, display: 'block' }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#4a1270', marginBottom: 6, display: 'block' }}>
                   ยืนยันรหัสผ่านใหม่
                 </label>
-                <input type="password" className="input-field" value={confirmPassword}
+                <input type="password" className="input" value={confirmPassword}
                   onChange={e => setConfirmPassword(e.target.value)} required minLength={8}
-                  autoComplete="new-password" style={{ height: 48, fontSize: 16, borderRadius: 12, paddingLeft: 14 }} />
+                  autoComplete="new-password" style={{ height: 48, fontSize: 16, paddingLeft: 14, touchAction: 'manipulation' }} />
               </div>
               {error && (
                 <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, padding: '10px 14px', color: '#dc2626', fontSize: 12.5, fontWeight: 600 }}>
@@ -118,18 +149,27 @@ export default function LoginPage() {
                 </div>
               )}
               <button type="submit" className="btn btn-primary" disabled={loading}
-                style={{ width: '100%', justifyContent: 'center', height: 48, borderRadius: 12, fontSize: 15, fontWeight: 700 }}>
+                style={{
+                  width: '100%',
+                  justifyContent: 'center',
+                  height: 48,
+                  borderRadius: 12,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  background: 'linear-gradient(135deg, #4a1270, #6b21a8)',
+                  boxShadow: '0 6px 18px rgba(74, 18, 112, 0.28)'
+                }}>
                 {loading ? '⏳ กำลังบันทึกรหัสผ่าน...' : 'บันทึกรหัสผ่านและเข้าใช้งาน'}
               </button>
             </form>
           ) : <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
-              <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#334155', marginBottom: 6, display: 'block' }}>
+              <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#4a1270', marginBottom: 6, display: 'block' }}>
                 รหัสประจำตัวนักเรียน
               </label>
               <input
                 type="text"
-                className="input-field"
+                className="input"
                 placeholder="กรอกรหัสนักเรียน (เช่น 12345)"
                 value={studentId}
                 onChange={e => setStudentId(e.target.value)}
@@ -140,23 +180,19 @@ export default function LoginPage() {
                 style={{
                   height: 48,
                   fontSize: 16, // 16px prevents iOS Safari auto-zoom
-                  borderRadius: 12,
                   paddingLeft: 14,
-                  background: '#f8fafc',
-                  border: '1.5px solid #e2e8f0',
-                  color: '#0f172a',
                   touchAction: 'manipulation'
                 }}
               />
             </div>
 
             <div>
-              <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#334155', marginBottom: 6, display: 'block' }}>
+              <label className="form-label" style={{ fontWeight: 700, fontSize: 12.5, color: '#4a1270', marginBottom: 6, display: 'block' }}>
                 รหัสผ่าน
               </label>
               <input
                 type="password"
-                className="input-field"
+                className="input"
                 placeholder="กรอกรหัสผ่าน"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
@@ -166,11 +202,7 @@ export default function LoginPage() {
                 style={{
                   height: 48,
                   fontSize: 16, // 16px prevents iOS Safari auto-zoom
-                  borderRadius: 12,
                   paddingLeft: 14,
-                  background: '#f8fafc',
-                  border: '1.5px solid #e2e8f0',
-                  color: '#0f172a',
                   touchAction: 'manipulation'
                 }}
               />
@@ -195,8 +227,8 @@ export default function LoginPage() {
                 borderRadius: 12,
                 fontSize: 15,
                 fontWeight: 700,
-                background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
-                boxShadow: '0 4px 14px rgba(99, 102, 241, 0.3)',
+                background: 'linear-gradient(135deg, #4a1270, #6b21a8)',
+                boxShadow: '0 6px 18px rgba(74, 18, 112, 0.28)',
                 touchAction: 'manipulation',
                 WebkitTapHighlightColor: 'transparent'
               }}
@@ -274,7 +306,7 @@ export default function LoginPage() {
         )}
 
         {/* Footer Text */}
-        <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11.5, color: '#94a3b8', fontWeight: 500 }}>
+        <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11.5, color: '#8b7da0', fontWeight: 500 }}>
           ระบบสารสนเทศสภานักเรียน คณะกรรมการนักเรียนโรงเรียนสรรพวิทยาคม
         </div>
       </div>

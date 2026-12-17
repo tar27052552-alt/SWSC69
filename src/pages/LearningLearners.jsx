@@ -8,7 +8,7 @@ const dateText = value => value ? new Date(value).toLocaleString('th-TH', {
 }) : '—';
 
 function scoreText(progress) {
-  if (progress.bestPostScore >= 0) return `${progress.bestPostScore}/10`;
+  if (typeof progress.bestPostScore === 'number' && progress.bestPostScore >= 0) return `${progress.bestPostScore}/10`;
   return progress.preCompleted ? 'กำลังเรียน' : 'ยังไม่เริ่ม';
 }
 

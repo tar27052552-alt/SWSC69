@@ -1,229 +1,307 @@
+import { useEffect, useState, useCallback } from 'react';
+import { HandHeart, Coffee, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { canManageDepartment } from '../lib/councilPermissions';
-import { useState, useEffect } from 'react';
-import { Plus, X, Save } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
+import { canManageDepartment } from '../lib/councilPermissions';
+import { getThaiTodayStr } from '../lib/dutyHelper';
+import {
+  PageHeader, SectionCard, TabBar, StatusBadge, Modal, Field, InlineAlert, LoadingSpinner, EmptyState,
+} from '../components/ui/CouncilUI';
 
-const MOCK_GUESTS = [];
+const TABS = [
+  { id: 'guests', label: 'รายชื่อแขก / วิทยากร', icon: HandHeart },
+  { id: 'breaks', label: 'จัดเบรก / อาหารว่าง', icon: Coffee },
+];
+
+const parseBreakItems = (text) =>
+  String(text || '')
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const formatBreakItems = (items) => {
+  if (Array.isArray(items)) {
+    const parts = items
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const name = item.name ?? item.title ?? item.label ?? '';
+          if (name) {
+            return item.qty != null && item.qty !== '' ? `${name} (${item.qty})` : String(name);
+          }
+          return Object.values(item).filter((v) => v != null && v !== '').join(' ');
+        }
+        return item != null ? String(item) : '';
+      })
+      .filter(Boolean);
+    return parts.length ? parts.join(', ') : '-';
+  }
+  if (typeof items === 'string') return items.trim() || '-';
+  if (items && typeof items === 'object') {
+    const parts = Object.values(items).filter((v) => v != null && v !== '').map(String);
+    return parts.length ? parts.join(', ') : '-';
+  }
+  return '-';
+};
 
 export default function ReceptionPage() {
   const { user } = useAuth();
   const canManage = canManageDepartment(user, 10);
-  const [guests, setGuests] = useState(MOCK_GUESTS);
-  const [usersList, setUsersList] = useState([]);
-  const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({ name: '', role: 'วิทยากร', org: '', event: '', date: '', gift: false, meal: false });
+  const [tab, setTab] = useState('guests');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [guests, setGuests] = useState([]);
+  const [breaks, setBreaks] = useState([]);
 
-  useEffect(() => {
-    async function loadReceptionData() {
-      try {
-        // โหลดรายชื่อแขก
-        const { data: gData, error: gErr } = await supabase
-          .from('reception_guests')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!gErr && gData) {
-          setGuests(gData);
-        }
+  const [guestModal, setGuestModal] = useState(false);
+  const [guestForm, setGuestForm] = useState({ name: '', role: '', org: '', event: '', date: getThaiTodayStr(), gift: false, meal: false });
+  const [breakModal, setBreakModal] = useState(false);
+  const [breakForm, setBreakForm] = useState({ event: '', date: getThaiTodayStr(), items: '', budget: '0' });
 
-        // โหลดข้อมูลผู้ใช้งาน
-        const { data: uData } = await supabase.from('user_directory').select('id, nickname, name, dept_id, role');
-        if (uData) {
-          setUsersList(uData);
-        }
-      } catch (err) {
-        console.error('Error loading reception data:', err);
-      }
+  const loadData = useCallback(async () => {
+    try {
+      const [gRes, bRes] = await Promise.all([
+        supabase.from('reception_guests').select('*').order('date', { ascending: false }).limit(80),
+        supabase.from('reception_breaks').select('*').order('date', { ascending: false }).limit(80),
+      ]);
+      setGuests(gRes.data || []);
+      setBreaks(bRes.data || []);
+    } finally {
+      setLoading(false);
     }
-    loadReceptionData();
   }, []);
 
-  const handleSave = async () => {
-    const newGuest = {
-      name: form.name,
-      role: form.role,
-      org: form.org,
-      event: form.event,
-      date: form.date,
-      gift: form.gift,
-      meal: form.meal
-    };
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadData]);
 
+  const addGuest = async (e) => {
+    e.preventDefault();
+    if (!canManage || !guestForm.name.trim()) return;
+    setBusy(true);
     try {
-      const { data, error } = await supabase
-        .from('reception_guests')
-        .insert([newGuest])
-        .select();
+      const { error } = await supabase.from('reception_guests').insert({
+        name: guestForm.name.trim(),
+        role: guestForm.role.trim(),
+        org: guestForm.org.trim(),
+        event: guestForm.event.trim(),
+        date: guestForm.date,
+        gift: Boolean(guestForm.gift),
+        meal: Boolean(guestForm.meal),
+      });
       if (error) throw error;
-      if (data && data[0]) {
-        setGuests(prev => [data[0], ...prev]);
-
-        // ส่งการแจ้งเตือน
-        const embedTitle = `🤝 มีการลงทะเบียนแขก/วิทยากรใหม่`;
-        const embedDesc = `ฝ่ายปฏิคมได้เพิ่มข้อมูลแขก/วิทยากรสำหรับกิจกรรมสภานักเรียน`;
-        const fields = [
-          { name: '👤 ชื่อ-นามสกุล', value: data[0].name || '-', inline: true },
-          { name: '👔 บทบาท', value: data[0].role || '-', inline: true },
-          { name: '🏢 หน่วยงาน/สังกัด', value: data[0].org || '-', inline: true },
-          { name: '📋 กิจกรรม', value: data[0].event || '-', inline: true },
-          { name: '📅 วันที่เข้าร่วม', value: new Date(data[0].date).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }), inline: true },
-          { name: '🎁 ของที่ระลึก', value: data[0].gift ? 'ต้องเตรียมของที่ระลึก 🎁' : 'ไม่ต้องมีของที่ระลึก', inline: true },
-          { name: '🍽️ มื้ออาหาร/เบรค', value: data[0].meal ? 'ต้องจัดเตรียมอาหาร/เครื่องดื่ม 🍽️' : 'ไม่ต้องจัดเตรียมอาหาร', inline: true }
-        ];
-
-        const targetUserIds = usersList
-          .filter(u => u.role === 'admin' || u.dept_id === 10)
-          .map(u => String(u.id));
-
-        sendDiscordEmbedViaGAS(
-          embedTitle,
-          embedDesc,
-          1357990, // สีฟ้าอมเขียว (reception color)
-          fields,
-          null,
-          'reception',
-          targetUserIds.length > 0 ? targetUserIds : null
-        );
-      }
+      setGuestModal(false);
+      setGuestForm({ name: '', role: '', org: '', event: '', date: getThaiTodayStr(), gift: false, meal: false });
+      setNotice({ tone: 'success', text: 'บันทึกรายชื่อแขก/วิทยากรเรียบร้อยแล้ว' });
+      await loadData();
     } catch (err) {
-      console.error('Error inserting reception guest:', err);
-      alert('เกิดข้อผิดพลาดในการบันทึกรายชื่อแขก: ' + err.message);
-    }
-    setModal(false);
-    setForm({ name: '', role: 'วิทยากร', org: '', event: '', date: '', gift: false, meal: false });
-  };
-
-  const deleteGuest = async (id) => {
-    try {
-      const { error } = await supabase
-        .from('reception_guests')
-        .delete()
-        .eq('id', id);
-      if (error) throw error;
-      setGuests(p => p.filter(x => x.id !== id));
-    } catch (err) {
-      console.error('Error deleting reception guest:', err);
-      alert('เกิดข้อผิดพลาดในการลบรายชื่อแขก: ' + err.message);
+      setNotice({ tone: 'error', text: err.message });
+    } finally {
+      setBusy(false);
     }
   };
 
-  if (!canManage) return <div className="card"><div className="card-body">เฉพาะเจ้าหน้าที่ฝ่ายนี้ ประธาน และผู้ดูแลระบบ</div></div>;
+  const addBreak = async (e) => {
+    e.preventDefault();
+    if (!canManage || !breakForm.event.trim()) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('reception_breaks').insert({
+        event: breakForm.event.trim(),
+        date: breakForm.date,
+        items: parseBreakItems(breakForm.items),
+        budget: Number(breakForm.budget || 0),
+        status: 'pending',
+      });
+      if (error) throw error;
+      setBreakModal(false);
+      setBreakForm({ event: '', date: getThaiTodayStr(), items: '', budget: '0' });
+      setNotice({ tone: 'success', text: 'บันทึกรายการจัดเบรกเรียบร้อยแล้ว' });
+      await loadData();
+    } catch (err) {
+      setNotice({ tone: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateBreakStatus = async (id, status) => {
+    if (!canManage) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('reception_breaks').update({ status }).eq('id', id);
+      if (error) throw error;
+      await loadData();
+    } catch (err) {
+      setNotice({ tone: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeRow = async (table, id) => {
+    if (!canManage) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from(table).delete().eq('id', id);
+      if (error) throw error;
+      await loadData();
+    } catch (err) {
+      setNotice({ tone: 'error', text: err.message || 'ลบรายการไม่สำเร็จ' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) return <LoadingSpinner label="กำลังโหลดข้อมูลฝ่ายปฏิคม..." />;
+
   return (
-    <div>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <div className="page-title">🤝 ฝ่ายปฏิคม</div>
-          <div className="page-subtitle">จัดการแขกและวิทยากรสำหรับกิจกรรมสภานักเรียน</div>
-        </div>
-        <button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={14} /> เพิ่มแขก/วิทยากร</button>
+    <div style={{ maxWidth: 1020, margin: '0 auto' }}>
+      <PageHeader
+        icon={HandHeart}
+        eyebrow="RECEPTION DEPARTMENT"
+        title="ฝ่ายปฏิคม"
+        subtitle="บันทึกการต้อนรับแขก วิทยากร ของที่ระลึก และการจัดเบรก/อาหารว่าง"
+        actions={
+          canManage ? (
+            <button type="button" className="btn btn-primary" onClick={() => (tab === 'guests' ? setGuestModal(true) : setBreakModal(true))}>
+              <Plus size={14} /> {tab === 'guests' ? 'เพิ่มรายชื่อแขก' : 'เพิ่มรายการจัดเบรก'}
+            </button>
+          ) : null
+        }
+      />
+
+      {notice && <InlineAlert tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</InlineAlert>}
+      <TabBar tabs={TABS} active={tab} onChange={setTab} />
+
+      <div style={{ marginTop: 16 }}>
+        {tab === 'guests' && (
+          <SectionCard title="รายชื่อแขก / วิทยากรที่ต้อนรับ">
+            {guests.length === 0 ? (
+              <EmptyState icon={HandHeart} title="ยังไม่มีรายชื่อแขก" />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {guests.map((g) => (
+                  <div key={g.id} style={{ padding: 14, borderRadius: 12, border: '1px solid #ede9fe', background: '#faf8fc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 14.5 }}>{g.name}</strong>
+                        {g.role ? <StatusBadge tone="purple">{g.role}</StatusBadge> : null}
+                        {g.gift ? <StatusBadge tone="emerald">รับของที่ระลึก</StatusBadge> : null}
+                        {g.meal ? <StatusBadge tone="amber">รับอาหาร</StatusBadge> : null}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#71717a', marginTop: 3 }}>
+                        {g.org || '-'} • งาน: {g.event || '-'} • วันที่ {g.date || '-'}
+                      </div>
+                    </div>
+                    {canManage && (
+                      <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => removeRow('reception_guests', g.id)}>
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
+
+        {tab === 'breaks' && (
+          <SectionCard title="รายการจัดเบรก / อาหารว่าง">
+            {breaks.length === 0 ? (
+              <EmptyState icon={Coffee} title="ยังไม่มีรายการจัดเบรก" />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {breaks.map((b) => (
+                  <div key={b.id} style={{ padding: 14, borderRadius: 12, border: '1px solid #ede9fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong style={{ fontSize: 14.5 }}>{b.event}</strong>
+                        <StatusBadge tone={b.status === 'done' ? 'emerald' : 'amber'}>{b.status === 'done' ? 'จัดเสร็จแล้ว' : 'รอจัดเตรียม'}</StatusBadge>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#71717a', marginTop: 3 }}>
+                        วันที่ {b.date || '-'} • รายการ: {formatBreakItems(b.items)} • งบ: {Number(b.budget || 0).toLocaleString()} ฿
+                      </div>
+                    </div>
+                    {canManage && (
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <select
+                          className="input"
+                          aria-label={`สถานะการจัดเบรก ${b.event || ''}`}
+                          disabled={busy}
+                          value={b.status === 'done' ? 'done' : 'pending'}
+                          onChange={(e) => updateBreakStatus(b.id, e.target.value)}
+                          style={{
+                            width: 'auto',
+                            minWidth: 132,
+                            padding: '5px 32px 5px 10px',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                            backgroundColor: b.status === 'done' ? '#f0fdf4' : '#fffbeb',
+                            borderColor: b.status === 'done' ? '#86efac' : '#fcd34d',
+                            color: b.status === 'done' ? '#15803d' : '#b45309',
+                          }}
+                        >
+                          <option value="pending">รอจัดเตรียม</option>
+                          <option value="done">จัดเสร็จแล้ว</option>
+                        </select>
+                        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => removeRow('reception_breaks', b.id)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
+        )}
       </div>
 
-      {/* Stats */}
-      <div className="stats-row" style={{ marginBottom: 16 }}>
-        {[
-          { label: 'แขก/วิทยากรทั้งหมด', value: guests.length, bg: '#e3f2fd', color: '#1565c0', icon: '👔' },
-          { label: 'ต้องมีของที่ระลึก', value: guests.filter(g => g.gift).length, bg: '#fce4ec', color: '#880e4f', icon: '🎁' },
-          { label: 'มื้ออาหาร/เบรค', value: guests.filter(g => g.meal).length, bg: '#fff8e1', color: '#f57f17', icon: '🍽️' },
-        ].map(s => (
-          <div key={s.label} className="stat-box">
-            <div className="stat-icon-box" style={{ background: s.bg }}>{s.icon}</div>
-            <div>
-              <div className="stat-value" style={{ color: s.color }}>{s.value}</div>
-              <div className="stat-label">{s.label}</div>
-            </div>
+      <Modal open={guestModal} onClose={() => setGuestModal(false)} title="เพิ่มรายชื่อแขก / วิทยากร" width={500}>
+        <form onSubmit={addGuest} style={{ display: 'grid', gap: 10 }}>
+          <Field label="ชื่อ-สกุล แขก / วิทยากร" required><input className="input" value={guestForm.name} onChange={(e) => setGuestForm((p) => ({ ...p, name: e.target.value }))} required /></Field>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <Field label="ตำแหน่ง"><input className="input" value={guestForm.role} onChange={(e) => setGuestForm((p) => ({ ...p, role: e.target.value }))} /></Field>
+            <Field label="หน่วยงาน"><input className="input" value={guestForm.org} onChange={(e) => setGuestForm((p) => ({ ...p, org: e.target.value }))} /></Field>
+            <Field label="ชื่องาน"><input className="input" value={guestForm.event} onChange={(e) => setGuestForm((p) => ({ ...p, event: e.target.value }))} /></Field>
+            <Field label="วันที่"><input className="input" type="date" value={guestForm.date} onChange={(e) => setGuestForm((p) => ({ ...p, date: e.target.value }))} /></Field>
           </div>
-        ))}
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <span className="card-title">รายชื่อแขกและวิทยากร</span>
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="simple-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>ชื่อ</th>
-                <th>บทบาท</th>
-                <th>หน่วยงาน</th>
-                <th>งาน</th>
-                <th>วันที่</th>
-                <th>ของที่ระลึก</th>
-                <th>มื้ออาหาร</th>
-                <th>จัดการ</th>
-              </tr>
-            </thead>
-            <tbody>
-              {guests.map((g, i) => (
-                <tr key={g.id}>
-                  <td style={{ color: '#9e9e9e', fontSize: 12 }}>{i + 1}</td>
-                  <td style={{ fontWeight: 600, fontSize: 13 }}>{g.name}</td>
-                  <td><span className="badge badge-blue" style={{ fontSize: 11 }}>{g.role}</span></td>
-                  <td style={{ fontSize: 12, color: '#757575' }}>{g.org}</td>
-                  <td style={{ fontSize: 13 }}>{g.event}</td>
-                  <td style={{ fontSize: 12 }}>{new Date(g.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</td>
-                  <td style={{ textAlign: 'center' }}>{g.gift ? '🎁 ✓' : <span style={{ color: '#bdbdbd' }}>–</span>}</td>
-                  <td style={{ textAlign: 'center' }}>{g.meal ? '🍽️ ✓' : <span style={{ color: '#bdbdbd' }}>–</span>}</td>
-                  <td>
-                    <button onClick={() => deleteGuest(g.id)} className="btn btn-danger btn-sm"><X size={12} /></button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modal && (
-        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && setModal(false)}>
-          <div className="modal-box">
-            <div className="modal-header">
-              <span style={{ fontWeight: 700 }}>👔 เพิ่มแขก/วิทยากร</span>
-              <button onClick={() => setModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9e9e9e' }}><X size={18} /></button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <label className="form-label">ชื่อ-นามสกุล *</label>
-                <input className="input-field" value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="ชื่อ นามสกุล / ตำแหน่ง" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label className="form-label">บทบาท</label>
-                  <select className="select-field" value={form.role} onChange={e => setForm(p => ({ ...p, role: e.target.value }))}>
-                    {['วิทยากร', 'ผู้ทรงคุณวุฒิ', 'ผู้อุปถัมภ์', 'ผู้บริหาร', 'แขกรับเชิญ'].map(r => <option key={r}>{r}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">หน่วยงาน/สังกัด</label>
-                  <input className="input-field" value={form.org} onChange={e => setForm(p => ({ ...p, org: e.target.value }))} placeholder="หน่วยงาน" />
-                </div>
-                <div>
-                  <label className="form-label">งาน/กิจกรรม *</label>
-                  <input className="input-field" value={form.event} onChange={e => setForm(p => ({ ...p, event: e.target.value }))} placeholder="ชื่องาน" />
-                </div>
-                <div>
-                  <label className="form-label">วันที่ *</label>
-                  <input className="input-field" type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 20 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={form.gift} onChange={e => setForm(p => ({ ...p, gift: e.target.checked }))} style={{ width: 16, height: 16 }} /> 🎁 ต้องมีของที่ระลึก
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={form.meal} onChange={e => setForm(p => ({ ...p, meal: e.target.checked }))} style={{ width: 16, height: 16 }} /> 🍽️ ต้องจัดมื้ออาหาร
-                </label>
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-gray" onClick={() => setModal(false)}>ยกเลิก</button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={!form.name || !form.event || !form.date}><Save size={14} /> บันทึก</button>
-            </div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', padding: '4px 0' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+              <input type="checkbox" checked={Boolean(guestForm.gift)} onChange={(e) => setGuestForm((p) => ({ ...p, gift: e.target.checked }))} />
+              รับของที่ระลึก
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, cursor: 'pointer' }}>
+              <input type="checkbox" checked={Boolean(guestForm.meal)} onChange={(e) => setGuestForm((p) => ({ ...p, meal: e.target.checked }))} />
+              รับอาหาร / เครื่องดื่ม
+            </label>
           </div>
-        </div>
-      )}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn btn-outline" onClick={() => setGuestModal(false)}>ยกเลิก</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>บันทึก</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={breakModal} onClose={() => setBreakModal(false)} title="เพิ่มรายการจัดเบรก" width={460}>
+        <form onSubmit={addBreak} style={{ display: 'grid', gap: 10 }}>
+          <Field label="ชื่องาน / กิจกรรม" required><input className="input" value={breakForm.event} onChange={(e) => setBreakForm((p) => ({ ...p, event: e.target.value }))} required /></Field>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <Field label="วันที่"><input className="input" type="date" value={breakForm.date} onChange={(e) => setBreakForm((p) => ({ ...p, date: e.target.value }))} /></Field>
+            <Field label="งบประมาณ (บาท)"><input className="input" type="number" min="0" value={breakForm.budget} onChange={(e) => setBreakForm((p) => ({ ...p, budget: e.target.value }))} /></Field>
+          </div>
+          <Field label="รายการอาหารว่าง / เครื่องดื่ม"><textarea className="input" rows={2} value={breakForm.items} onChange={(e) => setBreakForm((p) => ({ ...p, items: e.target.value }))} /></Field>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn btn-outline" onClick={() => setBreakModal(false)}>ยกเลิก</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>บันทึก</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

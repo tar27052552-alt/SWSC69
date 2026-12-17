@@ -148,9 +148,9 @@ export default function MyAttendancePage() {
     late:         { label: 'มาสาย',     color: '#c62828', bg: '#ffebee', icon: '⚠️' },
     leave:        { label: 'ลา',       color: '#f57f17', bg: '#fff8e1', icon: '📝' },
     missing:      { label: 'ขาด',      color: '#757575', bg: '#f5f5f5', icon: '❌' },
-    activity:     { label: 'ทำกิจกรรม', color: '#00838f', bg: '#e0f7fa', icon: '🎗️' },
+    activity:     { label: 'ทำกิจกรรม', color: '#6b21a8', bg: '#f3e8ff', icon: '🎗️' },
     holiday:      { label: 'วันหยุด',   color: '#dc2626', bg: '#fef2f2', icon: '🚫' },
-    substitute:   { label: 'วันชดเชย',  color: '#0284c7', bg: '#e0f2fe', icon: '🔄' },
+    substitute:   { label: 'วันชดเชย',  color: '#b45309', bg: '#fef3c7', icon: '🔄' },
     not_required: { label: 'ไม่บังคับ', color: '#64748b', bg: '#f1f5f9', icon: '➖' },
   };
 
@@ -267,7 +267,7 @@ export default function MyAttendancePage() {
   if (user?.role === 'admin' || user?.nickname === 'แอดมิน') {
     return (
       <div style={{ maxWidth: 500, margin: '0 auto', textAlign: 'center', paddingTop: 40 }}>
-        <CalendarDays size={64} color="#00bcd4" style={{ margin: '0 auto' }} />
+        <CalendarDays size={64} color="#6b21a8" style={{ margin: '0 auto' }} />
         <h2 style={{ fontSize: 22, fontWeight: 700, color: '#37474f', marginTop: 16 }}>
           ประวัติการเช็คชื่อ
         </h2>
@@ -302,7 +302,7 @@ export default function MyAttendancePage() {
           { label: 'มาสาย', value: counts.late, icon: '⚠️', bg: '#ffebee', color: '#c62828' },
           { label: 'ลา', value: counts.leave, icon: '📝', bg: '#fff8e1', color: '#f57f17' },
           { label: 'ขาด', value: counts.missing, icon: '❌', bg: '#f5f5f5', color: '#757575' },
-          { label: 'ทำกิจกรรม', value: counts.activity, icon: '🎒', bg: '#e0f7fa', color: '#00838f' },
+          { label: 'ทำกิจกรรม', value: counts.activity, icon: '🎒', bg: '#f3e8ff', color: '#6b21a8' },
           { label: 'รวมทั้งหมด', value: total, icon: '📅', bg: '#e3f2fd', color: '#1565c0' },
         ].map(s => (
           <div key={s.label} className="stat-box">
@@ -371,7 +371,7 @@ export default function MyAttendancePage() {
                                   setSelectedPhoto(r.photo);
                                 }
                               }}
-                              style={{ display: 'none', padding: '3px 8px', fontSize: 11, background: '#e0f7fa', color: '#00838f', border: '1px solid #b2ebf2', borderRadius: 6, cursor: 'pointer', fontWeight: 600 }}
+                              style={{ display: 'none', padding: '3px 8px', fontSize: 11, background: '#f3e8ff', color: '#6b21a8', border: '1px solid #d8b4fe', borderRadius: 6, cursor: 'pointer', fontWeight: 600 }}
                             >
                               📷 ดูรูป
                             </button>

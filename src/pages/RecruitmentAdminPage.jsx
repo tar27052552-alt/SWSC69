@@ -648,7 +648,7 @@ export default function RecruitmentAdminPage() {
             <div className="rec-kpi-val">{kpi.totalMembers}</div>
             <div className="rec-kpi-lbl">ผู้สมัครรวมทั้งหมด (คน)</div>
           </div>
-          <div className="rec-kpi-icon" style={{ background: '#e0e7ff', color: '#4338ca' }}><Users size={20} /></div>
+          <div className="rec-kpi-icon" style={{ background: '#f3e8ff', color: '#6b21a8' }}><Users size={20} /></div>
         </div>
       </div>
 
@@ -1139,6 +1139,66 @@ export default function RecruitmentAdminPage() {
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="rec-mobile-cards">
+                {filteredApplicants.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: 32, color: '#94a3b8' }}>ไม่พบรายชื่อผู้สมัครตามคำค้นหา</div>
+                ) : filteredApplicants.map((m) => {
+                  const party = partyById[m.party_id];
+                  const stMeta = MEMBER_STATUS_META[m.member_status] || { label: m.member_status, tone: 'slate' };
+                  return (
+                    <div key={m.id} className="rec-mobile-card">
+                      <div className="rec-mobile-card-head">
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, color: '#1e0a2e', fontSize: 14.5 }}>
+                            {m.full_name ? `${m.prefix}${m.full_name}` : m.email}
+                          </div>
+                          <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                            {m.student_id || '-'} • {m.classroom || '-'} •{' '}
+                            <span style={{ fontWeight: 700, color: Number(m.gpax) >= minGpax ? '#047857' : '#be123c' }}>
+                              GPAX {m.gpax !== null && m.gpax !== undefined ? Number(m.gpax).toFixed(2) : '-'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                            <strong>{party?.party_name || '-'}</strong> • {m.position_label}
+                          </div>
+                        </div>
+                        <span style={statusBadgeStyle(stMeta.tone)}>{stMeta.label}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {REQUIRED_DOCS.map((doc) => {
+                          const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
+                          return (
+                            <span key={doc.key} style={statusBadgeStyle(hasFile ? 'emerald' : 'rose')}>
+                              {hasFile ? '✓' : '✗'} {doc.shortLabel}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      <div className="rec-mobile-card-actions">
+                        <button
+                          type="button"
+                          className="rec-btn rec-btn-purple rec-btn-sm"
+                          style={{ flex: 1 }}
+                          onClick={() => openReviewModal(m, filteredApplicants)}
+                        >
+                          <Eye size={13} /> ตรวจใบสมัคร
+                        </button>
+                        {party && (
+                          <button
+                            type="button"
+                            className="rec-btn rec-btn-outline rec-btn-sm"
+                            disabled={printBusy === m.id}
+                            onClick={() => handlePrintMember(m, party)}
+                          >
+                            <Printer size={13} /> PDF
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
