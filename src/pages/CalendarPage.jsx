@@ -77,6 +77,8 @@ export default function CalendarPage() {
   });
   const [dayRules, setDayRules] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [genModalOpen, setGenModalOpen] = useState(false);
+  const [genForm, setGenForm] = useState({ startDate: todayStr, endDate: '2027-03-31', skipHolidays: true });
   const editorEpoch = useRef(0);
 
   const loadData = useCallback(async () => {
@@ -294,14 +296,45 @@ export default function CalendarPage() {
     }
   };
 
+  const handleGenerateMeetings = async (e) => {
+    e.preventDefault();
+    if (!canManage || !genForm.startDate || !genForm.endDate) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { data, error } = await supabase.rpc('generate_thursday_meetings', {
+        p_start_date: genForm.startDate,
+        p_end_date: genForm.endDate,
+        p_skip_holidays: Boolean(genForm.skipHolidays),
+      });
+      if (error) throw error;
+      setGenModalOpen(false);
+      setNotice({
+        tone: 'success',
+        text: `สร้างตารางประชุมภายในทุกวันพฤหัสบดีแล้ว ${data?.created ?? 0} ครั้ง (ข้าม ${data?.skipped ?? 0} วันที่มีอยู่แล้วหรือเป็นวันหยุด) และรันเลขต่อเนื่องให้อัตโนมัติ`,
+      });
+      await loadData();
+    } catch (err) {
+      setNotice({ tone: 'error', text: err.message || 'สร้างตารางประชุมไม่สำเร็จ' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const confirmDeleteEvent = async () => {
     if (!deleteTarget || !canManage) return;
+    const isInternalMeeting = /^ประชุมภายในครั้งที่\s*\d+/.test(deleteTarget.title || '');
     setBusy(true);
     try {
       const { error } = await supabase.rpc('delete_council_event', { p_event_id: deleteTarget.id });
       if (error) throw error;
       setDeleteTarget(null);
-      setNotice({ tone: 'success', text: 'ลบกิจกรรมเรียบร้อยแล้ว' });
+      setNotice({
+        tone: 'success',
+        text: isInternalMeeting
+          ? 'ยกเลิกการประชุมและรันเลขการประชุมครั้งถัดไปใหม่อัตโนมัติแล้ว'
+          : 'ลบกิจกรรมเรียบร้อยแล้ว',
+      });
       await loadData();
     } catch (err) {
       setNotice({ tone: 'error', text: err.message || 'ลบกิจกรรมไม่สำเร็จ' });
@@ -321,9 +354,14 @@ export default function CalendarPage() {
         subtitle="แตะที่วันที่บนปฏิทินเพื่อดูรายละเอียดกิจกรรม ตารางเวร หรือเพิ่มนัดหมายใหม่"
         actions={
           canManage ? (
-            <button type="button" className="btn btn-primary" onClick={() => openAddModal(selectedDate)}>
-              <Plus size={15} /> เพิ่มกิจกรรม
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-outline" onClick={() => setGenModalOpen(true)}>
+                <CalendarIcon size={15} /> สร้างประชุมพฤหัสฯ
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => openAddModal(selectedDate)}>
+                <Plus size={15} /> เพิ่มกิจกรรม
+              </button>
+            </div>
           ) : null
         }
       />
@@ -580,10 +618,68 @@ export default function CalendarPage() {
         </form>
       </Modal>
 
+      <Modal
+        open={genModalOpen}
+        onClose={() => !busy && setGenModalOpen(false)}
+        title="สร้างตารางประชุมภายในทุกวันพฤหัสบดี"
+        subtitle="ระบบจะสร้าง 'ประชุมภายในครั้งที่ ...' และรันเลขต่อเนื่องให้อัตโนมัติ (เมื่อลบ/เลื่อนวันจะรันเลขใหม่ให้อัตโนมัติ)"
+        width={480}
+      >
+        <form onSubmit={handleGenerateMeetings} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="swsc-form-grid">
+            <Field label="ตั้งแต่วันที่" required>
+              <input
+                className="input"
+                type="date"
+                value={genForm.startDate}
+                onChange={(e) => setGenForm((p) => ({ ...p, startDate: e.target.value }))}
+                required
+              />
+            </Field>
+            <Field label="จนถึงวันที่" required>
+              <input
+                className="input"
+                type="date"
+                min={genForm.startDate}
+                value={genForm.endDate}
+                onChange={(e) => setGenForm((p) => ({ ...p, endDate: e.target.value }))}
+                required
+              />
+            </Field>
+          </div>
+          <label className="swsc-checkbox-card">
+            <input
+              type="checkbox"
+              checked={genForm.skipHolidays}
+              onChange={(e) => setGenForm((p) => ({ ...p, skipHolidays: e.target.checked }))}
+            />
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1e0a2e' }}>ข้ามวันหยุดพิเศษอัตโนมัติ</div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>ไม่สร้างการประชุมในวันที่อยู่ในรายการวันหยุดหรือกิจกรรมประเภทวันหยุด</div>
+            </div>
+          </label>
+          <div className="swsc-form-footer">
+            <span style={{ fontSize: 12, color: '#64748b' }}>วันพฤหัสฯ ที่มีประชุมอยู่แล้วจะไม่สร้างซ้ำ</span>
+            <div className="swsc-form-footer-actions">
+              <button type="button" className="btn btn-outline" onClick={() => setGenModalOpen(false)} disabled={busy}>ยกเลิก</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? 'กำลังสร้าง...' : 'สร้างตารางประชุม'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="ลบกิจกรรม"
-        message={deleteTarget ? `ยืนยันลบกิจกรรม "${deleteTarget.title}" ออกจากปฏิทินหรือไม่?` : ''}
+        message={
+          deleteTarget
+            ? /^ประชุมภายในครั้งที่\s*\d+/.test(deleteTarget.title || '')
+              ? `ยืนยันยกเลิก "${deleteTarget.title}" ออกจากปฏิทิน? ระบบจะรันเลขการประชุมครั้งถัดไปใหม่อัตโนมัติทันที`
+              : `ยืนยันลบกิจกรรม "${deleteTarget.title}" ออกจากปฏิทินหรือไม่?`
+            : ''
+        }
         confirmText="ลบกิจกรรม"
         busy={busy}
         onConfirm={confirmDeleteEvent}
