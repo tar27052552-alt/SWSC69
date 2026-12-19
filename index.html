@@ -2157,34 +2157,40 @@
     }
     .stat-row strong { color: var(--purple-600); font-size: 16px; }
 
-    /* ==================== CALENDAR ==================== */
+    /* ==================== CALENDAR (Google Calendar Month View) ==================== */
     .cal-toolbar {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 8px;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--gray-200);
-      background: var(--white);
+      padding: 14px 20px;
+      border-bottom: 1px solid #e5dff0;
+      background: linear-gradient(135deg, #fcfaff 0%, #fffdf7 100%);
+      flex-wrap: wrap;
+    }
+    .cal-toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .cal-btn {
       padding: 7px 14px;
-      border: 1.5px solid var(--gray-200);
-      border-radius: 6px;
+      border: 1px solid #dfd3ee;
+      border-radius: 999px;
       background: var(--white);
       cursor: pointer;
       font-family: 'Sarabun', sans-serif;
       font-size: 13px;
       font-weight: 700;
-      color: var(--gray-700);
-      transition: .15s;
+      color: #4a1270;
+      transition: all 0.16s ease;
     }
-    .cal-btn:hover { background: var(--purple-100); border-color: var(--purple-400); color: var(--purple-700); }
-    .cal-btn.cal-nav { padding: 7px 12px; font-size: 18px; font-weight: 400; }
+    .cal-btn:hover { background: #f5ecff; border-color: #c084fc; color: #6b21a8; }
     .cal-title {
-      font-size: 15px;
+      font-size: 19px;
       font-weight: 800;
-      color: var(--gray-900);
-      margin-left: 4px;
+      color: #1e0a2e;
+      letter-spacing: -0.2px;
     }
     .cal-wrap {
       overflow-x: hidden;
@@ -2192,183 +2198,200 @@
       width: 100%;
       display: block;
       box-sizing: border-box;
+      padding: 0;
     }
     .cal-head-row {
       display: grid;
       grid-template-columns: repeat(7, minmax(0, 1fr));
-      background: var(--gray-50);
-      border-bottom: 1px solid var(--gray-200);
+      background: #faf7fd;
+      border-bottom: 1px solid #e5dff0;
       width: 100%;
       box-sizing: border-box;
     }
     .cal-hday {
-      padding: 10px 0;
+      padding: 10px 4px;
       text-align: center;
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--gray-500);
-      text-transform: uppercase;
-      letter-spacing: .5px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #4a1270;
+      border-right: 1px solid #efe9f7;
     }
+    .cal-hday:last-child { border-right: none; }
+    .cal-hday.is-weekend { color: #9333ea; }
     .cal-grid {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
-      gap: 6px;
-      padding: 6px 0;
+      display: block;
       width: 100%;
       box-sizing: border-box;
-    }
-    .cal-cell {
-      min-height: 125px;
-      padding: 8px 6px 6px 6px;
       background: #ffffff;
-      border: 1px solid #f1f5f9;
-      border-radius: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      cursor: pointer;
-      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .gcal-week {
       position: relative;
-      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.02);
+      min-height: 118px;
+      border-bottom: 1px solid #ece7f3;
     }
-    .cal-cell:hover {
+    .gcal-week:last-child { border-bottom: none; }
+    .gcal-bg-row {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      z-index: 1;
+    }
+    .gcal-bg-cell {
+      border: none;
+      border-right: 1px solid #ece7f3;
       background: #ffffff;
-      transform: translateY(-3px) scale(1.01);
-      box-shadow: 0 12px 28px rgba(124, 58, 237, 0.1);
-      border-color: rgba(168, 85, 247, 0.3);
-      z-index: 5;
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.14s ease;
     }
-    .cal-cell-other {
-      background: #fafafa;
-      border-color: transparent;
-      opacity: 0.45;
+    .gcal-bg-cell:last-child { border-right: none; }
+    .gcal-bg-cell.is-outside { background: #fcfbfe; }
+    .gcal-bg-cell.is-weekend:not(.is-outside) { background: #fdfcff; }
+    .gcal-bg-cell:hover { background: #f6f0fc; }
+    .gcal-bg-cell.day-selected {
+      background: #f5ecff;
+      box-shadow: inset 0 0 0 1.5px rgba(107, 33, 168, 0.35);
     }
-    .cal-cell-today {
-      background: linear-gradient(135deg, rgba(245, 243, 255, 0.8), rgba(238, 242, 255, 0.8));
-      border: 2px solid #a855f7;
-      box-shadow: 0 4px 16px rgba(168, 85, 247, 0.15);
+    .gcal-content {
+      position: relative;
+      z-index: 2;
+      pointer-events: none;
+      padding-bottom: 6px;
     }
-    .cal-num {
+    .gcal-dates-row {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      padding: 6px 0 4px;
+    }
+    .gcal-date-head {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 26px;
+    }
+    .gcal-day-num {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 26px; height: 26px;
-      font-size: 13px;
+      min-width: 26px;
+      height: 26px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1f2937;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .gcal-date-head.is-outside .gcal-day-num {
+      color: #9ca3af;
+      font-weight: 500;
+    }
+    .gcal-date-head.is-today .gcal-day-num {
+      background: #6b21a8;
+      color: #ffffff;
       font-weight: 700;
-      color: #1e293b;
-      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(107, 33, 168, 0.35);
+    }
+    .gcal-holiday-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #d91e18;
       flex-shrink: 0;
-      transition: all 0.2s ease;
     }
-    .cal-cell-other .cal-num { color: #94a3b8; font-weight: 500; }
-    .cal-num-today {
-      background: linear-gradient(135deg, #7c3aed, #4f46e5);
-      color: #ffffff !important;
-      font-weight: 800;
-      box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
+    .gcal-lanes {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-auto-rows: 22px;
+      row-gap: 3px;
+      column-gap: 0;
+      align-items: center;
     }
-    .cal-event-pill {
+    .gcal-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      height: 22px;
+      padding: 0 7px;
+      border: none;
+      font-family: 'Sarabun', sans-serif;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      text-align: left;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: filter 0.14s ease;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .gcal-bar:hover { filter: brightness(0.92); }
+    .gcal-bar-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: block;
+      width: 100%;
+    }
+    .gcal-more-btn {
+      pointer-events: auto;
+      border: none;
+      background: transparent;
+      color: #3f3f46;
+      font-family: 'Sarabun', sans-serif;
       font-size: 11px;
       font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 6px;
+      padding: 2px 6px;
+      margin: 0 3px;
+      border-radius: 5px;
+      text-align: left;
       cursor: pointer;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      line-height: 1.5;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.04);
-    }
-    .cal-event-pill:hover, .cal-event-pill.ev-hover {
-      transform: scale(1.02);
-      filter: brightness(0.95);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-    }
-    .cal-more {
-      font-size: 10.5px;
-      font-weight: 800;
-      color: #7c3aed;
-      background: #f3e8ff;
-      padding: 2px 8px;
-      border-radius: 12px;
-      cursor: pointer;
-      display: inline-block;
-      align-self: flex-start;
-      margin-top: 2px;
-      transition: all 0.2s;
-    }
-    .cal-more:hover {
-      background: #7c3aed;
-      color: #ffffff;
-    }
-
-    /* Responsive Mobile Phone Optimization for Calendar Grid */
-    @media (max-width: 640px) {
-      .cal-wrap {
-        padding: 6px 2px !important;
-        overflow-x: hidden !important;
-      }
-      .cal-head-row {
-        margin-bottom: 6px !important;
-        padding: 4px 0 !important;
-        grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-      }
-      .cal-grid {
-        gap: 2px !important;
-        padding: 2px 0 !important;
-        grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
-      }
-      .cal-cell {
-        min-height: 58px !important;
-        padding: 3px 1px !important;
-        border-radius: 6px !important;
-        gap: 1px !important;
-      }
-      .cal-num {
-        width: 18px !important;
-        height: 18px !important;
-        font-size: 10px !important;
-      }
-      .cal-hday {
-        font-size: 10px !important;
-        padding: 2px 0 !important;
-      }
-      .cal-event-pill {
-        font-size: 8px !important;
-        padding: 0 2px !important;
-        border-radius: 3px !important;
-        height: 15px !important;
-        line-height: 1.3 !important;
-      }
-      .cal-toolbar {
-        padding: 10px 12px !important;
-      }
-      .cal-title {
-        font-size: 15px !important;
-      }
-      .cal-btn {
-        padding: 4px 10px !important;
-        font-size: 11px !important;
-      }
-      .cal-badge-txt {
-        display: none !important;
-      }
-      .cal-day-badge {
-        max-width: 18px !important;
-      }
-    }
-
-    .cal-day-badge {
-      font-size: 10px;
-      font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 55px;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .gcal-more-btn:hover { background: #f3e8ff; color: #6b21a8; }
+    .gcal-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 12px 18px;
+      border-top: 1px solid #efe9f7;
+      background: #fcfbfe;
+      font-size: 12px;
+      color: #52525b;
+    }
+    .gcal-legend-item {
       display: inline-flex;
       align-items: center;
+      gap: 6px;
+      font-weight: 600;
+    }
+    .gcal-legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    /* Responsive Mobile Phone Optimization for Google Calendar Grid */
+    @media (max-width: 640px) {
+      .cal-toolbar { padding: 10px 12px; }
+      .cal-title { font-size: 15px; }
+      .cal-btn { padding: 5px 10px; font-size: 11.5px; }
+      .cal-hday { font-size: 11px; padding: 7px 2px; }
+      .gcal-week { min-height: 92px; }
+      .gcal-day-num { min-width: 21px; height: 21px; font-size: 10.5px; padding: 0 4px; }
+      .gcal-lanes { grid-auto-rows: 17px; row-gap: 2px; }
+      .gcal-bar { height: 17px; font-size: 9.5px; padding: 0 3px; }
+      .gcal-more-btn { font-size: 9.5px; padding: 1px 3px; }
+      .gcal-legend { padding: 10px 12px; gap: 10px; font-size: 11px; }
     }
 
     /* Calendar Popup (Centered Modal) */
@@ -2611,39 +2634,7 @@
         border: 1px solid rgba(255,255,255,0.2) !important;
       }
 
-      /* Mobile calendar overrides - stretch to 100% width (no scroll) */
-      .cal-head-row, .cal-grid {
-        min-width: unset !important;
-      }
-      .cal-grid {
-        grid-auto-rows: 70px !important;
-      }
-      .cal-cell {
-        padding: 3px !important;
-      }
-      .cal-hday {
-        font-size: 11px !important;
-        padding: 6px 0 !important;
-      }
-      .cal-num {
-        font-size: 11px !important;
-      }
-      .cal-event-pill {
-        font-size: 8px !important;
-        padding: 1px 3px !important;
-        margin-top: 1px !important;
-        line-height: 1.2 !important;
-        border-radius: 3px !important;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        overflow: hidden;
-      }
-      .cal-more {
-        font-size: 8px !important;
-        padding: 1px !important;
-        margin-top: 1px !important;
-        line-height: 1.2 !important;
-      }
+      /* Mobile calendar overrides handled cleanly by .gcal-* media query */
     }
 
     @media (max-width: 480px) {
@@ -3434,25 +3425,35 @@
               <a href="#/events" class="block-more">ดูทั้งหมด →</a>
             </div>
             <div class="block-body" style="padding:0">
-              <div style="border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 24px; overflow: hidden; background: #ffffff; box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.06), 0 0 1px rgba(0,0,0,0.08);">
-                <div class="cal-toolbar" style="display:flex; justify-content: space-between; align-items:center; padding: 18px 24px; background: linear-gradient(135deg, #f8fafc 0%, #ffffff 100%); border-bottom: 1px solid #f1f5f9;">
-                  <button class="cal-btn" onclick="calChangeMonth(-1)" style="padding: 8px 18px; border-radius: 30px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer; font-weight: 700; font-size: 13px; color: #475569; box-shadow: 0 2px 6px rgba(0,0,0,0.03); transition: all 0.25s ease;">‹ เดือนก่อน</button>
-                  <span class="cal-title" id="homeCalTitle" style="font-size: 20px; font-weight: 800; background: linear-gradient(135deg, #7c3aed, #4f46e5); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.3px;">กรกฎาคม 2569</span>
-                  <button class="cal-btn" onclick="calChangeMonth(1)" style="padding: 8px 18px; border-radius: 30px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer; font-weight: 700; font-size: 13px; color: #475569; box-shadow: 0 2px 6px rgba(0,0,0,0.03); transition: all 0.25s ease;">เดือนถัดไป ›</button>
+              <div style="border: 1px solid #e5dff0; border-radius: 18px; overflow: hidden; background: #ffffff; box-shadow: 0 8px 28px rgba(30, 10, 46, 0.05);">
+                <div class="cal-toolbar">
+                  <div class="cal-toolbar-group">
+                    <button class="cal-btn" type="button" onclick="calChangeMonth(-1)">‹ เดือนก่อน</button>
+                    <button class="cal-btn" type="button" onclick="calGotoToday()">วันนี้</button>
+                  </div>
+                  <span class="cal-title" id="homeCalTitle">ธันวาคม 2569</span>
+                  <button class="cal-btn" type="button" onclick="calChangeMonth(1)">เดือนถัดไป ›</button>
                 </div>
-                <div class="cal-wrap" style="padding: 16px;">
-                  <div class="cal-head-row" style="display:grid; grid-template-columns:repeat(7,1fr); padding: 10px 0; background: #fafafa; border-radius: 12px; margin-bottom: 10px; border: 1px solid #f1f5f9; text-align: center;">
-                    <div class="cal-hday" style="color:#ef4444; font-weight:800; font-size:13px; letter-spacing: 0.5px;">อา</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">จ</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">อ</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">พ</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">พฤ</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">ศ</div>
-                    <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">ส</div>
+                <div class="cal-wrap">
+                  <div class="cal-head-row">
+                    <div class="cal-hday is-weekend">อา.</div>
+                    <div class="cal-hday">จ.</div>
+                    <div class="cal-hday">อ.</div>
+                    <div class="cal-hday">พ.</div>
+                    <div class="cal-hday">พฤ.</div>
+                    <div class="cal-hday">ศ.</div>
+                    <div class="cal-hday is-weekend">ส.</div>
                   </div>
                   <div class="cal-grid" id="homeCalGrid">
-                    <div class="loader" style="grid-column:1/-1"><div class="spin"></div><span>กำลังโหลดปฏิทิน...</span></div>
+                    <div class="loader"><div class="spin"></div><span>กำลังโหลดปฏิทิน...</span></div>
                   </div>
+                </div>
+                <div class="gcal-legend">
+                  <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#8b2fc9"></span>กิจกรรม</span>
+                  <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#4a1270"></span>ประชุมสภา</span>
+                  <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#d91e18"></span>วันหยุด</span>
+                  <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#d97706"></span>เรียนชดเชย</span>
+                  <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#ea580c"></span>กำหนดส่ง</span>
                 </div>
               </div>
             </div>
@@ -3494,31 +3495,41 @@
       <div class="page-section" id="events">
         <div class="block">
           <div class="block-head">
-            <h2 class="block-head-title">📅 ปฏิทินกิจกรรม</h2>
+            <h2 class="block-head-title">ปฏิทินกิจกรรม</h2>
           </div>
           <div class="block-body" style="padding:0">
-            <div style="border: 1px solid rgba(226, 232, 240, 0.8); border-radius: 24px; overflow: hidden; background: #ffffff; box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.06), 0 0 1px rgba(0,0,0,0.08);">
+            <div style="border: 1px solid #e5dff0; border-radius: 18px; overflow: hidden; background: #ffffff; box-shadow: 0 8px 28px rgba(30, 10, 46, 0.05);">
               <!-- Calendar Toolbar -->
-              <div class="cal-toolbar" style="display:flex; justify-content: space-between; align-items:center; padding: 18px 24px; background: linear-gradient(135deg, #f8fafc 0%, #ffffff 100%); border-bottom: 1px solid #f1f5f9;">
-                <button class="cal-btn" onclick="calChangeMonth(-1)" style="padding: 8px 18px; border-radius: 30px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer; font-weight: 700; font-size: 13px; color: #475569; box-shadow: 0 2px 6px rgba(0,0,0,0.03); transition: all 0.25s ease;">‹ เดือนก่อน</button>
-                <span class="cal-title" id="calTitle" style="font-size: 20px; font-weight: 800; background: linear-gradient(135deg, #7c3aed, #4f46e5); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.3px;">กรกฎาคม 2569</span>
-                <button class="cal-btn" onclick="calChangeMonth(1)" style="padding: 8px 18px; border-radius: 30px; border: 1px solid #e2e8f0; background: #ffffff; cursor: pointer; font-weight: 700; font-size: 13px; color: #475569; box-shadow: 0 2px 6px rgba(0,0,0,0.03); transition: all 0.25s ease;">เดือนถัดไป ›</button>
+              <div class="cal-toolbar">
+                <div class="cal-toolbar-group">
+                  <button class="cal-btn" type="button" onclick="calChangeMonth(-1)">‹ เดือนก่อน</button>
+                  <button class="cal-btn" type="button" onclick="calGotoToday()">วันนี้</button>
+                </div>
+                <span class="cal-title" id="calTitle">ธันวาคม 2569</span>
+                <button class="cal-btn" type="button" onclick="calChangeMonth(1)">เดือนถัดไป ›</button>
               </div>
 
               <!-- Calendar Grid -->
-              <div class="cal-wrap" style="padding: 16px;">
-                <div class="cal-head-row" style="display:grid; grid-template-columns:repeat(7,1fr); padding: 10px 0; background: #fafafa; border-radius: 12px; margin-bottom: 10px; border: 1px solid #f1f5f9; text-align: center;">
-                  <div class="cal-hday" style="color:#ef4444; font-weight:800; font-size:13px; letter-spacing: 0.5px;">อา</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">จ</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">อ</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">พ</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">พฤ</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">ศ</div>
-                  <div class="cal-hday" style="color:#64748b; font-weight:700; font-size:13px; letter-spacing: 0.5px;">ส</div>
+              <div class="cal-wrap">
+                <div class="cal-head-row">
+                  <div class="cal-hday is-weekend">อา.</div>
+                  <div class="cal-hday">จ.</div>
+                  <div class="cal-hday">อ.</div>
+                  <div class="cal-hday">พ.</div>
+                  <div class="cal-hday">พฤ.</div>
+                  <div class="cal-hday">ศ.</div>
+                  <div class="cal-hday is-weekend">ส.</div>
                 </div>
                 <div class="cal-grid" id="calGrid">
-                  <div class="loader" style="grid-column:1/-1"><div class="spin"></div><span>กำลังโหลดปฏิทิน...</span></div>
+                  <div class="loader"><div class="spin"></div><span>กำลังโหลดปฏิทิน...</span></div>
                 </div>
+              </div>
+              <div class="gcal-legend">
+                <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#8b2fc9"></span>กิจกรรม</span>
+                <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#4a1270"></span>ประชุมสภา</span>
+                <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#d91e18"></span>วันหยุด</span>
+                <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#d97706"></span>เรียนชดเชย</span>
+                <span class="gcal-legend-item"><span class="gcal-legend-swatch" style="background:#ea580c"></span>กำหนดส่ง</span>
               </div>
             </div>
           </div>
@@ -5841,15 +5852,123 @@
   });
 
   /* ---- EVENTS ---- */
-  /* ---- CALENDAR ENGINE ---- */
+  /* ---- CALENDAR ENGINE (Google Calendar Month View) ---- */
   const THAI_MONTHS_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-  const EV_COLORS = ['#7c3aed','#0891b2','#059669','#dc2626','#d97706','#db2777','#6d28d9','#065f46','#b45309','#9333ea'];
+  const THAI_MONTHS_SHORT = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const GCAL_MAX_LANES = 3;
+  const GCAL_TYPE_STYLES = {
+    event:      { label: 'กิจกรรม',   barBg: '#8b2fc9', barColor: '#ffffff', softBg: '#faf5ff', softColor: '#6b21a8' },
+    meeting:    { label: 'ประชุมสภา', barBg: '#4a1270', barColor: '#ffffff', softBg: '#f3e8ff', softColor: '#4a1270' },
+    holiday:    { label: 'วันหยุด',    barBg: '#d91e18', barColor: '#ffffff', softBg: '#fef2f2', softColor: '#b91c1c' },
+    substitute: { label: 'เรียนชดเชย', barBg: '#d97706', barColor: '#ffffff', softBg: '#fffbeb', softColor: '#b45309' },
+    deadline:   { label: 'กำหนดส่ง',   barBg: '#ea580c', barColor: '#ffffff', softBg: '#fff7ed', softColor: '#c2410c' },
+  };
   let calYear, calMonth, calEvents = [];
 
-  function calColorFor(type) {
-    const map = { กีฬา:'#dc2626', วิชาการ:'#0891b2', ดนตรี:'#db2777', ศิลปะ:'#d97706', ชุมนุม:'#059669', ประชุม:'#6d28d9', วันหยุด:'#b45309', ฝ่ายปกครอง:'#1e3a8a', วันเรียนทดแทน:'#0284c7' };
-    const k = Object.keys(map).find(k => (type||'').includes(k));
-    return k ? map[k] : '#7c3aed';
+  function gcalFormatDate(y, m, d) {
+    return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
+  function gcalStyleFor(ev) {
+    const t = ev?.type || '';
+    if (GCAL_TYPE_STYLES[t]) return GCAL_TYPE_STYLES[t];
+    const title = ev?.title || '';
+    if (title.includes('กำหนดส่ง')) return GCAL_TYPE_STYLES.deadline;
+    if (title.includes('ประชุม')) return GCAL_TYPE_STYLES.meeting;
+    return GCAL_TYPE_STYLES.event;
+  }
+
+  function gcalBuildMonthWeeks(y, m) {
+    const firstDow = new Date(y, m, 1).getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+    const startDt = new Date(y, m, 1 - firstDow);
+    const weeks = [];
+    for (let i = 0; i < totalCells; i += 7) {
+      const days = [];
+      for (let j = 0; j < 7; j++) {
+        const dt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + i + j);
+        const yy = dt.getFullYear();
+        const mm = dt.getMonth();
+        const dd = dt.getDate();
+        days.push({
+          year: yy,
+          month: mm,
+          day: dd,
+          dateStr: gcalFormatDate(yy, mm, dd),
+          isCurrentMonth: mm === m && yy === y,
+          isWeekend: j === 0 || j === 6,
+        });
+      }
+      weeks.push(days);
+    }
+    return weeks;
+  }
+
+  function gcalLayoutWeek(weekDays, events) {
+    const weekStart = weekDays[0].dateStr;
+    const weekEnd = weekDays[6].dateStr;
+    const colByDate = {};
+    weekDays.forEach((d, idx) => { colByDate[d.dateStr] = idx; });
+
+    const segments = [];
+    events.forEach(ev => {
+      if (!ev || !ev.date) return;
+      const evStart = ev.date;
+      const evEnd = ev.end_date && ev.end_date >= ev.date ? ev.end_date : ev.date;
+      if (evEnd < weekStart || evStart > weekEnd) return;
+
+      const segStart = evStart < weekStart ? weekStart : evStart;
+      const segEnd = evEnd > weekEnd ? weekEnd : evEnd;
+      const startCol = colByDate[segStart];
+      const endCol = colByDate[segEnd];
+      if (startCol === undefined || endCol === undefined) return;
+
+      segments.push({
+        ev,
+        segStart,
+        segEnd,
+        startCol,
+        endCol,
+        span: endCol - startCol + 1,
+        continuesBefore: evStart < weekStart,
+        continuesAfter: evEnd > weekEnd,
+      });
+    });
+
+    segments.sort((a, b) => {
+      if (a.startCol !== b.startCol) return a.startCol - b.startCol;
+      if (b.span !== a.span) return b.span - a.span;
+      return (a.ev.title || '').localeCompare(b.ev.title || '', 'th');
+    });
+
+    const lanes = [];
+    const placed = [];
+    segments.forEach(seg => {
+      let lane = -1;
+      for (let l = 0; l < lanes.length; l++) {
+        let free = true;
+        for (let c = seg.startCol; c <= seg.endCol; c++) {
+          if (lanes[l][c]) { free = false; break; }
+        }
+        if (free) { lane = l; break; }
+      }
+      if (lane === -1) {
+        lane = lanes.length;
+        lanes.push([false, false, false, false, false, false, false]);
+      }
+      for (let c = seg.startCol; c <= seg.endCol; c++) lanes[lane][c] = true;
+      placed.push({ ...seg, lane });
+    });
+
+    const visibleSegments = placed.filter(s => s.lane < GCAL_MAX_LANES);
+    const hiddenCounts = [0, 0, 0, 0, 0, 0, 0];
+    placed.forEach(s => {
+      if (s.lane >= GCAL_MAX_LANES) {
+        for (let c = s.startCol; c <= s.endCol; c++) hiddenCounts[c] += 1;
+      }
+    });
+    return { visibleSegments, hiddenCounts };
   }
 
   function calGotoToday() {
@@ -5872,8 +5991,6 @@
       const evs = await sbFetch(`events?select=*&order=date.asc`);
       calEvents = evs || [];
 
-      // Attendance settings are optional for displaying calendar events.
-      // Keep the events if settings are unavailable to the public homepage.
       calDisabledDates = [];
       calSubstituteDates = [];
       try {
@@ -5890,6 +6007,14 @@
     } catch { calEvents = []; calDisabledDates = []; calSubstituteDates = []; }
   }
 
+  function isHolidayDateStr(ds) {
+    return calDisabledDates.some(item => (typeof item === 'string' ? item === ds : item?.date === ds));
+  }
+
+  function findSubstituteDateObj(ds) {
+    return calSubstituteDates.find(item => (typeof item === 'string' ? item === ds : item?.date === ds)) || null;
+  }
+
   function renderCalendar() {
     const thaiYear = calYear + 543;
     const fullMonthStr = `${THAI_MONTHS_FULL[calMonth]} ${thaiYear}`;
@@ -5897,164 +6022,69 @@
     if (calTitleEl) calTitleEl.textContent = fullMonthStr;
     const grid = document.getElementById('calGrid');
     const today = new Date();
+    const todayStr = gcalFormatDate(today.getFullYear(), today.getMonth(), today.getDate());
 
-    const firstWeekday = new Date(calYear, calMonth, 1).getDay();
-    const daysInMonth  = new Date(calYear, calMonth+1, 0).getDate();
-    const daysInPrev   = new Date(calYear, calMonth, 0).getDate();
+    const weeks = gcalBuildMonthWeeks(calYear, calMonth);
+    let html = '';
 
-    // Initialize global maps for safe event retrieval without passing raw JSON in HTML attributes
-    window.calendarEventsMap = window.calendarEventsMap || {};
-    window.calendarDaysMap = window.calendarDaysMap || {};
+    weeks.forEach(weekDays => {
+      const { visibleSegments, hiddenCounts } = gcalLayoutWeek(weekDays, calEvents);
+      const hasOverflow = hiddenCounts.some(c => c > 0);
 
-    // 1. Sort events: multi-day first (longest duration), then by start date
-    const sortedEvents = [...calEvents].sort((a, b) => {
-      const aStart = new Date(a.date + 'T00:00:00').getTime();
-      const bStart = new Date(b.date + 'T00:00:00').getTime();
-      const aEnd = a.end_date ? new Date(a.end_date + 'T00:00:00').getTime() : aStart;
-      const bEnd = b.end_date ? new Date(b.end_date + 'T00:00:00').getTime() : bStart;
-      const aDur = aEnd - aStart;
-      const bDur = bEnd - bStart;
-      if (bDur !== aDur) return bDur - aDur;
-      return aStart - bStart;
-    });
+      const bgCellsHtml = weekDays.map(dayObj => {
+        const cls = [
+          'gcal-bg-cell',
+          !dayObj.isCurrentMonth ? 'is-outside' : '',
+          dayObj.isWeekend ? 'is-weekend' : '',
+        ].filter(Boolean).join(' ');
+        return `<button type="button" class="${cls}" data-date="${dayObj.dateStr}" aria-label="ดูรายละเอียดวันที่ ${dayObj.dateStr}" onclick="showDayPopupByDate('${dayObj.dateStr}')"></button>`;
+      }).join('');
 
-    // 2. Allocate slots for each day in current month
-    const daySlots = {};
-    for (let d = 1; d <= daysInMonth; d++) daySlots[d] = [];
+      const dateHeadsHtml = weekDays.map(dayObj => {
+        const isToday = dayObj.dateStr === todayStr;
+        const isHol = isHolidayDateStr(dayObj.dateStr);
+        const label = dayObj.day === 1 ? `1 ${THAI_MONTHS_SHORT[dayObj.month]}` : String(dayObj.day);
+        const cls = [
+          'gcal-date-head',
+          !dayObj.isCurrentMonth ? 'is-outside' : '',
+          isToday ? 'is-today' : '',
+        ].filter(Boolean).join(' ');
+        return `<div class="${cls}"><span class="gcal-day-num">${label}</span>${isHol ? '<span class="gcal-holiday-dot" title="วันหยุดพิเศษ"></span>' : ''}</div>`;
+      }).join('');
 
-    sortedEvents.forEach(ev => {
-      if (!ev.date) return;
-      const startDate = new Date(ev.date + 'T00:00:00');
-      const endDate = ev.end_date ? new Date(ev.end_date + 'T00:00:00') : startDate;
+      const barsHtml = visibleSegments.map(seg => {
+        const styleMeta = gcalStyleFor(seg.ev);
+        const rLeft = seg.continuesBefore ? '0' : '6px';
+        const rRight = seg.continuesAfter ? '0' : '6px';
+        const mLeft = seg.continuesBefore ? '0' : '3px';
+        const mRight = seg.continuesAfter ? '0' : '3px';
+        const titleSafe = escapeHtml(seg.ev.title || '');
+        const evIdSafe = escapeHtml(String(seg.ev.id || ''));
+        return `<button type="button" class="gcal-bar" title="${titleSafe}" style="grid-column:${seg.startCol + 1} / span ${seg.span}; grid-row:${seg.lane + 1}; background:${styleMeta.barBg}; color:${styleMeta.barColor}; border-top-left-radius:${rLeft}; border-bottom-left-radius:${rLeft}; border-top-right-radius:${rRight}; border-bottom-right-radius:${rRight}; margin-left:${mLeft}; margin-right:${mRight};" onclick="event.stopPropagation(); showDayPopupByDate('${seg.segStart}', '${evIdSafe}')"><span class="gcal-bar-text">${titleSafe}</span></button>`;
+      }).join('');
 
-      // Map to day of current month (1-31)
-      let startD = -1, endD = -1;
-
-      if (startDate.getFullYear() === calYear && startDate.getMonth() === calMonth) {
-        startD = startDate.getDate();
-      } else if (startDate < new Date(calYear, calMonth, 1)) {
-        startD = 1; // Started before this month
-      }
-
-      if (endDate.getFullYear() === calYear && endDate.getMonth() === calMonth) {
-        endD = endDate.getDate();
-      } else if (endDate >= new Date(calYear, calMonth + 1, 1)) {
-        endD = daysInMonth; // Ends after this month
-      }
-
-      if (startD === -1 || endD === -1 || startD > endD) return; // Not in this month
-
-      // Find first available slot
-      let slot = 0;
-      while (slot < 100) {
-        let conflict = false;
-        for (let d = startD; d <= endD; d++) {
-          if (daySlots[d] && daySlots[d][slot]) { conflict = true; break; }
-        }
-        if (!conflict) break;
-        slot++;
-      }
-
-      // Assign to slot
-      const evObj = { ...ev, _startD: startD, _endD: endD };
-      for (let d = startD; d <= endD; d++) {
-        daySlots[d][slot] = evObj;
-      }
-    });
-
-    let cells = '';
-
-    // Leading prev-month cells
-    for (let i = firstWeekday - 1; i >= 0; i--) {
-      cells += `<div class="cal-cell cal-cell-other"><span class="cal-num">${daysInPrev - i}</span></div>`;
-    }
-
-    // Current month cells
-    for (let d = 1; d <= daysInMonth; d++) {
-      const isToday = (d === today.getDate() && calMonth === today.getMonth() && calYear === today.getFullYear());
-      const ds = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-      const isHoliday = calDisabledDates.includes(ds);
-      const substitute = calSubstituteDates.find(s => s.date === ds);
-
-      const dayKey = `day_${d}`;
-      window.calendarDaysMap[dayKey] = daySlots[d].filter(Boolean); // Only real events
-
-      const MAX_SHOW = 3; // Show up to 3 bars before +More
-      let evHtml = '';
-      let more = 0;
-
-      const dayOfWeek = (firstWeekday + d - 1) % 7;
-      const isStartOfWeek = dayOfWeek === 0;
-      const isEndOfWeek = dayOfWeek === 6;
-
-      const slotCount = Math.max(daySlots[d].length, 0);
-
-      for (let s = 0; s < slotCount; s++) {
-        const ev = daySlots[d][s];
-
-        if (s >= MAX_SHOW) {
-          if (ev) more++;
-          continue;
-        }
-
-        if (!ev) {
-          // Empty placeholder to maintain slot vertical alignment
-          evHtml += `<div class="cal-event-pill" style="opacity:0; pointer-events:none; margin-bottom:2px; height:24px;"></div>`;
-          continue;
-        }
-
-        const isStart = d === ev._startD || isStartOfWeek;
-        const isEnd = d === ev._endD || isEndOfWeek;
-        const isMiddle = !isStart && !isEnd;
-
-        let barBg = '#ebdcf9', barColor = '#6a1b9a';
-        if (ev.type === 'deadline' || (ev.title||'').includes('กำหนดส่ง')) {
-          barBg = '#fff9c4'; barColor = '#f57f17';
-        } else if (ev.type === 'meeting' || (ev.title||'').includes('ประชุม')) {
-          barBg = '#e8eaf6'; barColor = '#283593';
-        }
-
-        const timeStr = (isStart && ev.time) ? `${ev.time} ` : '';
-        const evKey = `ev_${ev.id || Math.random().toString(36).substr(2, 9)}`;
-        window.calendarEventsMap[evKey] = ev;
-
-        let extraStyle = 'margin-bottom:2px; height:24px; display:flex; align-items:center; overflow:hidden; white-space:nowrap; padding: 2px 6px; box-sizing:border-box; font-weight:600; font-size:11px;';
-
-        if (isStart && !isEnd) {
-          extraStyle += ` border-top-right-radius:0; border-bottom-right-radius:0; width:calc(100% + 7px); position:relative; z-index:2; margin-right:-7px;`;
-        } else if (isEnd && !isStart) {
-          extraStyle += ` border-top-left-radius:0; border-bottom-left-radius:0; width:calc(100% + 7px); position:relative; z-index:2; margin-left:-7px; padding-left:7px; color:transparent;`;
-        } else if (isMiddle) {
-          extraStyle += ` border-radius:0; width:calc(100% + 14px); position:relative; z-index:2; margin-left:-7px; margin-right:-7px; padding-left:7px; color:transparent;`;
-        }
-
-        const textContent = (isMiddle || (!isStart && isEnd)) ? '' : `${timeStr}${ev.title}`;
-
-        evHtml += `<div class="cal-event-pill" data-evkey="${evKey}" onmouseenter="document.querySelectorAll('.cal-event-pill[data-evkey=\\'${evKey}\\']').forEach(el=>el.classList.add('ev-hover'))" onmouseleave="document.querySelectorAll('.cal-event-pill[data-evkey=\\'${evKey}\\']').forEach(el=>el.classList.remove('ev-hover'))" style="background:${barBg};color:${barColor}; ${extraStyle}" onclick="event.stopPropagation(); showDayPopupByKey(${d}, '${dayKey}')" title="${ev.title}">${textContent}</div>`;
-      }
-
-      const moreHtml = more > 0 ? `<div class="cal-more" onclick="event.stopPropagation(); showDayPopupByKey(${d}, '${dayKey}')">+${more}</div>` : '';
-      const cellBgStyle = isHoliday ? 'background:#fff5f5;' : substitute ? 'background:#e0f7fa;' : '';
-      const badgeHtml = isHoliday
-        ? '<span class="cal-day-badge" style="color:#dc2626;" title="วันหยุดสภา">🚫<span class="cal-badge-txt"> หยุด</span></span>'
-        : substitute
-        ? `<span class="cal-day-badge" style="color:#00838f;" title="${substitute.title||'วันหยุดชดเชย'}">🔄<span class="cal-badge-txt"> ชดเชย</span></span>`
+      const moreHtml = hasOverflow
+        ? hiddenCounts.map((count, colIdx) => {
+            if (count <= 0) return '';
+            const dayObj = weekDays[colIdx];
+            return `<button type="button" class="gcal-more-btn" style="grid-column:${colIdx + 1}; grid-row:${GCAL_MAX_LANES + 1};" onclick="event.stopPropagation(); showDayPopupByDate('${dayObj.dateStr}')">อีก ${count} รายการ</button>`;
+          }).join('')
         : '';
 
-      cells += `<div class="cal-cell${isToday?' cal-cell-today':''}" data-day="${d}" onclick="showDayPopupByKey(${d}, '${dayKey}')" style="${cellBgStyle}"><div style="display:flex; justify-content:space-between; align-items:center;"><span class="cal-num${isToday?' cal-num-today':''}">${d}</span>${badgeHtml}</div>${evHtml}${moreHtml}</div>`;
-    }
+      html += `
+        <div class="gcal-week">
+          <div class="gcal-bg-row">${bgCellsHtml}</div>
+          <div class="gcal-content">
+            <div class="gcal-dates-row">${dateHeadsHtml}</div>
+            <div class="gcal-lanes">${barsHtml}${moreHtml}</div>
+          </div>
+        </div>`;
+    });
 
-    // Trailing next-month cells
-    const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
-    let nextDay = 1;
-    for (let i = firstWeekday + daysInMonth; i < totalCells; i++) {
-      cells += `<div class="cal-cell cal-cell-other"><span class="cal-num">${nextDay++}</span></div>`;
-    }
-
-    if (grid) grid.innerHTML = cells;
+    if (grid) grid.innerHTML = html;
 
     const homeGrid = document.getElementById('homeCalGrid');
-    if (homeGrid) homeGrid.innerHTML = cells;
+    if (homeGrid) homeGrid.innerHTML = html;
 
     const hTitle = document.getElementById('homeCalTitle');
     if (hTitle) hTitle.textContent = fullMonthStr;
@@ -6064,66 +6094,52 @@
     initScrollReveal();
   }
 
-  function showCalPopupByKey(key) {
-    const ev = window.calendarEventsMap[key];
-    if (ev && ev._startD) {
-      showDayPopupByKey(ev._startD, `day_${ev._startD}`);
-    }
-  }
+  function showDayPopupByDate(dateStr, focusedEventId) {
+    document.querySelectorAll('.gcal-bg-cell').forEach(el => el.classList.remove('day-selected'));
+    document.querySelectorAll(`.gcal-bg-cell[data-date="${dateStr}"]`).forEach(el => el.classList.add('day-selected'));
 
-  function showDayPopupByKey(day, key) {
-    document.querySelectorAll('.cal-cell').forEach(el => el.classList.remove('day-selected'));
-    const cell = document.querySelector(`.cal-cell[data-day="${day}"]`);
-    if (cell) cell.classList.add('day-selected');
-    const evs = window.calendarDaysMap[key] || [];
-    showDayPopup(day, evs);
-  }
+    const d = new Date(`${dateStr}T00:00:00`);
+    const isHoliday = isHolidayDateStr(dateStr);
+    const substitute = findSubstituteDateObj(dateStr);
 
-  function showDayPopup(day, evs) {
-    const d = new Date(calYear, calMonth, day);
-    const ds = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-    const isHoliday = calDisabledDates.includes(ds);
-    const substitute = calSubstituteDates.find(s => s.date === ds);
+    const evs = calEvents.filter(ev => {
+      if (!ev || !ev.date) return false;
+      const start = ev.date;
+      const end = ev.end_date && ev.end_date >= ev.date ? ev.end_date : ev.date;
+      return dateStr >= start && dateStr <= end;
+    });
 
     let evsList = '';
     if (isHoliday) {
-      evsList += `<div style="padding:12px 14px; border-radius:10px; background:#fff5f5; border-left:4px solid #ef4444; margin-bottom:12px; font-weight:700; color:#dc2626; font-size:14px; text-align:left;">🚫 วันหยุดสภานักเรียน</div>`;
+      evsList += `<div style="padding:11px 14px; border-radius:10px; background:#fef2f2; border-left:4px solid #d91e18; margin-bottom:10px; font-weight:700; color:#b91c1c; font-size:13.5px; text-align:left;">วันหยุดพิเศษ / วันหยุดสภานักเรียน</div>`;
     }
     if (substitute) {
-      evsList += `<div style="padding:12px 14px; border-radius:10px; background:#e0f7fa; border-left:4px solid #00838f; margin-bottom:12px; font-weight:700; color:#00838f; font-size:14px; text-align:left;">🔄 วันเรียนชดเชยตารางเรียนวัน${substitute.substitute_for_day || ''}</div>`;
+      const subFor = typeof substitute === 'object' ? (substitute.substitute_for_day || '') : '';
+      evsList += `<div style="padding:11px 14px; border-radius:10px; background:#fffbeb; border-left:4px solid #d97706; margin-bottom:10px; font-weight:700; color:#b45309; font-size:13.5px; text-align:left;">วันเรียนชดเชย${subFor ? ` (แทนตารางวัน${escapeHtml(subFor)})` : ''}</div>`;
     }
 
-    if (!evs || evs.length === 0) {
+    if (evs.length === 0) {
       if (!isHoliday && !substitute) {
-        evsList += `<div style="text-align:center; padding:30px 20px; color:var(--gray-400); font-size:14px;">ไม่มีกิจกรรมในวันนี้</div>`;
+        evsList += `<div style="text-align:center; padding:28px 18px; color:#94a3b8; font-size:14px;">ไม่มีกิจกรรมในวันนี้</div>`;
       }
     } else {
       evsList += evs.map(ev => {
-        let col = '#00bcd4';
-        let barBg = '#ebdcf9', barColor = '#6a1b9a';
-        if (ev.type === 'deadline' || (ev.title||'').includes('กำหนดส่ง')) {
-          barBg = '#fff9c4'; barColor = '#f57f17'; col = '#f57f17';
-        } else if (ev.type === 'meeting' || (ev.title||'').includes('ประชุม')) {
-          barBg = '#e8eaf6'; barColor = '#283593'; col = '#283593';
-        } else {
-          col = '#6a1b9a';
-        }
-
-        const typeLabel = ev.type === 'deadline' ? 'กำหนดส่ง' : ev.type === 'meeting' ? 'ประชุม' : 'กิจกรรม';
-
-        return `<div style="padding:14px 16px; border-radius:12px; background:${barBg}; border-left:5px solid ${col}; margin-bottom:12px; text-align:left;">
-          <div style="font-size:11px; color:${barColor}; font-weight:800; text-transform:uppercase; margin-bottom:4px;">${typeLabel}</div>
-          <div style="font-size:15px; font-weight:800; color:#1e293b; line-height:1.3;">${escapeHtml(ev.title || '')}</div>
-          ${ev.time ? `<div style="font-size:13px; color:#475569; margin-top:6px; font-weight:600;">🕐 เวลา: ${escapeHtml(ev.time)}</div>` : ''}
-          ${ev.location ? `<div style="font-size:13px; color:#475569; margin-top:4px; font-weight:600;">📍 สถานที่: ${escapeHtml(ev.location)}</div>` : ''}
-          ${ev.description || ev.desc ? `<div style="margin-top:8px; padding:10px 12px; background:rgba(255,255,255,0.7); border-radius:8px; font-size:13px; color:#334155; line-height:1.5;">${escapeHtml(ev.description || ev.desc)}</div>` : ''}
+        const meta = gcalStyleFor(ev);
+        const isFocused = focusedEventId && String(ev.id) === String(focusedEventId);
+        const rangeText = ev.end_date && ev.end_date !== ev.date ? `${ev.date} – ${ev.end_date}` : ev.date;
+        return `<div style="padding:13px 15px; border-radius:12px; background:${isFocused ? '#faf5ff' : '#fcfbfe'}; border:${isFocused ? `1.5px solid ${meta.barBg}` : '1px solid #e9dff2'}; border-left:4px solid ${meta.barBg}; margin-bottom:10px; text-align:left;">
+          <div style="display:inline-block; font-size:11px; color:${meta.softColor}; background:${meta.softBg}; padding:2px 9px; border-radius:99px; font-weight:700; margin-bottom:6px;">${meta.label}</div>
+          <div style="font-size:15px; font-weight:800; color:#1e0a2e; line-height:1.35;">${escapeHtml(ev.title || '')}</div>
+          <div style="font-size:12.5px; color:#64748b; margin-top:5px; font-weight:600;">วันที่: ${escapeHtml(rangeText)}${ev.time ? ` • ${escapeHtml(ev.time)}` : ''}</div>
+          ${ev.location ? `<div style="font-size:12.5px; color:#64748b; margin-top:3px; font-weight:600;">สถานที่: ${escapeHtml(ev.location)}</div>` : ''}
+          ${ev.description || ev.desc ? `<div style="margin-top:8px; padding:9px 12px; background:#ffffff; border:1px solid #f1eaf8; border-radius:8px; font-size:13px; color:#334155; line-height:1.5; white-space:pre-wrap;">${escapeHtml(ev.description || ev.desc)}</div>` : ''}
         </div>`;
       }).join('');
     }
 
     document.getElementById('calPopupContent').innerHTML = `
-      <div style="font-size:16px; font-weight:800; color:#00838f; margin-bottom:16px; border-bottom:2px solid #e0f7fa; padding-bottom:10px; text-align:left;">
-        📅 รายการกิจกรรมและงานประจำวันที่ ${d.toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+      <div style="font-size:16px; font-weight:800; color:#4a1270; margin-bottom:14px; border-bottom:1.5px solid #efe7f7; padding-bottom:10px; text-align:left; padding-right:34px;">
+        กิจกรรมประจำวัน${d.toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
       </div>
       <div style="max-height: 60vh; overflow-y: auto; padding-right: 4px;">
         ${evsList}
@@ -6140,8 +6156,7 @@
     pop.classList.remove('show');
     document.body.classList.remove('modal-open'); document.documentElement.classList.remove('modal-open');
     setTimeout(() => pop.style.display = 'none', 300);
-    document.querySelectorAll('.cal-event-pill').forEach(el => el.classList.remove('ev-active'));
-    document.querySelectorAll('.cal-cell').forEach(el => el.classList.remove('day-selected'));
+    document.querySelectorAll('.gcal-bg-cell').forEach(el => el.classList.remove('day-selected'));
   }
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
