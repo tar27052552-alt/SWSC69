@@ -11,21 +11,26 @@ import { getThaiDayFromDateStr, resolveEffectiveSubstitute } from '../lib/dutyHe
 import { sendDiscordEmbedViaGAS } from '../lib/discordWebhook';
 import EventAttendanceEditor from '../components/EventAttendanceEditor';
 import {
-  PageHeader, SectionCard, StatusBadge, Modal, ConfirmDialog, Field, InlineAlert, LoadingSpinner, EmptyState,
+  PageHeader, StatusBadge, Modal, ConfirmDialog, Field, InlineAlert, LoadingSpinner, EmptyState,
 } from '../components/ui/CouncilUI';
 
 const MONTHS_TH = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
 ];
+const MONTHS_SHORT_TH = [
+  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+];
 const DOW_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const MAX_VISIBLE_LANES = 3;
 
 const EVENT_TYPES = {
-  event: { label: 'กิจกรรม', bg: '#ede9fe', color: '#5b21b6', tone: 'purple' },
-  meeting: { label: 'ประชุม', bg: '#fef3c7', color: '#92400e', tone: 'gold' },
-  deadline: { label: 'กำหนดส่ง', bg: '#ffedd5', color: '#9a3412', tone: 'amber' },
-  holiday: { label: 'วันหยุดสภา', bg: '#fee2e2', color: '#991b1b', tone: 'rose' },
-  substitute: { label: 'วันเรียนชดเชย', bg: '#dcfce7', color: '#166534', tone: 'emerald' },
+  event: { label: 'กิจกรรม', barBg: '#8b2fc9', barColor: '#ffffff', bg: '#ede9fe', color: '#5b21b6', tone: 'purple' },
+  meeting: { label: 'ประชุมสภา', barBg: '#4a1270', barColor: '#ffffff', bg: '#f3e8ff', color: '#4a1270', tone: 'purple' },
+  holiday: { label: 'วันหยุด', barBg: '#d91e18', barColor: '#ffffff', bg: '#fee2e2', color: '#991b1b', tone: 'rose' },
+  substitute: { label: 'เรียนชดเชย', barBg: '#d97706', barColor: '#ffffff', bg: '#fef3c7', color: '#92400e', tone: 'gold' },
+  deadline: { label: 'กำหนดส่ง', barBg: '#ea580c', barColor: '#ffffff', bg: '#ffedd5', color: '#9a3412', tone: 'amber' },
 };
 
 const GATE_LABELS = {
@@ -40,6 +45,112 @@ function formatDateStr(y, m, d) {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+function buildMonthWeeks(year, month) {
+  const firstOfMonth = new Date(year, month, 1);
+  const firstDow = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const totalCells = Math.ceil((firstDow + daysInMonth) / 7) * 7;
+  const startDate = new Date(year, month, 1 - firstDow);
+
+  const weeks = [];
+  for (let i = 0; i < totalCells; i += 7) {
+    const days = [];
+    for (let j = 0; j < 7; j += 1) {
+      const dt = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i + j);
+      const y = dt.getFullYear();
+      const m = dt.getMonth();
+      const d = dt.getDate();
+      days.push({
+        year: y,
+        month: m,
+        day: d,
+        dateStr: formatDateStr(y, m, d),
+        isCurrentMonth: m === month && y === year,
+        isWeekend: j === 0 || j === 6,
+      });
+    }
+    weeks.push(days);
+  }
+  return weeks;
+}
+
+function layoutWeekEvents(weekDays, filteredEvents) {
+  const weekStart = weekDays[0].dateStr;
+  const weekEnd = weekDays[6].dateStr;
+  const colByDate = Object.fromEntries(weekDays.map((d, idx) => [d.dateStr, idx]));
+
+  const segments = [];
+  filteredEvents.forEach((ev) => {
+    const evStart = ev.date;
+    const evEnd = ev.end_date && ev.end_date >= ev.date ? ev.end_date : ev.date;
+    if (evEnd < weekStart || evStart > weekEnd) return;
+
+    const segStart = evStart < weekStart ? weekStart : evStart;
+    const segEnd = evEnd > weekEnd ? weekEnd : evEnd;
+    const startCol = colByDate[segStart];
+    const endCol = colByDate[segEnd];
+    if (startCol === undefined || endCol === undefined) return;
+
+    segments.push({
+      ev,
+      segStart,
+      segEnd,
+      startCol,
+      endCol,
+      span: endCol - startCol + 1,
+      continuesBefore: evStart < weekStart,
+      continuesAfter: evEnd > weekEnd,
+    });
+  });
+
+  // Sort: earlier start column first, then longer multi-day bars on top, then deterministic title
+  segments.sort((a, b) => {
+    if (a.startCol !== b.startCol) return a.startCol - b.startCol;
+    if (b.span !== a.span) return b.span - a.span;
+    return (a.ev.title || '').localeCompare(b.ev.title || '', 'th');
+  });
+
+  const lanes = [];
+  const placed = [];
+
+  segments.forEach((seg) => {
+    let assignedLane = -1;
+    for (let l = 0; l < lanes.length; l += 1) {
+      let free = true;
+      for (let c = seg.startCol; c <= seg.endCol; c += 1) {
+        if (lanes[l][c]) {
+          free = false;
+          break;
+        }
+      }
+      if (free) {
+        assignedLane = l;
+        break;
+      }
+    }
+    if (assignedLane === -1) {
+      assignedLane = lanes.length;
+      lanes.push(Array(7).fill(false));
+    }
+    for (let c = seg.startCol; c <= seg.endCol; c += 1) {
+      lanes[assignedLane][c] = true;
+    }
+    placed.push({ ...seg, lane: assignedLane });
+  });
+
+  const visibleSegments = placed.filter((s) => s.lane < MAX_VISIBLE_LANES);
+  const hiddenCounts = Array(7).fill(0);
+  placed.forEach((s) => {
+    if (s.lane >= MAX_VISIBLE_LANES) {
+      for (let c = s.startCol; c <= s.endCol; c += 1) {
+        hiddenCounts[c] += 1;
+      }
+    }
+  });
+
+  return { visibleSegments, hiddenCounts };
+}
+
 export default function CalendarPage() {
   const { user } = useAuth();
   const canManage = canManageCalendar(user);
@@ -49,6 +160,8 @@ export default function CalendarPage() {
   const [year, setYear] = useState(initY);
   const [month, setMonth] = useState(initM - 1);
   const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [dayModalOpen, setDayModalOpen] = useState(false);
+  const [focusedEventId, setFocusedEventId] = useState(null);
   const [filterType, setFilterType] = useState('all');
 
   const [loading, setLoading] = useState(true);
@@ -111,34 +224,47 @@ export default function CalendarPage() {
     return () => clearTimeout(t);
   }, [loadData]);
 
-  // Build calendar cells for current month
-  const calendarCells = useMemo(() => {
-    const firstDow = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells = [];
-    for (let i = 0; i < firstDow; i += 1) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d += 1) {
-      const dateStr = formatDateStr(year, month, d);
-      const dow = (firstDow + d - 1) % 7;
-      cells.push({ day: d, dateStr, isWeekend: dow === 0 || dow === 6 });
-    }
-    while (cells.length % 7 !== 0) cells.push(null);
-    return cells;
-  }, [year, month]);
+  const filteredEvents = useMemo(
+    () => events.filter((ev) => filterType === 'all' || ev.type === filterType),
+    [events, filterType],
+  );
+
+  // Build Google Calendar week rows (including leading/trailing days of adjacent months)
+  const calendarWeeks = useMemo(() => {
+    const rawWeeks = buildMonthWeeks(year, month);
+    return rawWeeks.map((days) => ({
+      days,
+      ...layoutWeekEvents(days, filteredEvents),
+    }));
+  }, [year, month, filteredEvents]);
 
   const eventsByDate = useMemo(() => {
     const map = {};
-    events.forEach((ev) => {
-      if (filterType !== 'all' && ev.type !== filterType) return;
+    filteredEvents.forEach((ev) => {
       const start = ev.date;
-      const end = ev.end_date || ev.date;
+      const end = ev.end_date && ev.end_date >= ev.date ? ev.end_date : ev.date;
       eventDates(start, end).forEach((d) => {
         if (!map[d]) map[d] = [];
         map[d].push(ev);
       });
     });
     return map;
-  }, [events, filterType]);
+  }, [filteredEvents]);
+
+  const holidayDateSet = useMemo(() => {
+    const set = new Set();
+    disabledDates.forEach((item) => {
+      const d = typeof item === 'string' ? item : item?.date;
+      if (d) set.add(d);
+    });
+    return set;
+  }, [disabledDates]);
+
+  const openDayDetail = (dateStr, eventId = null) => {
+    setSelectedDate(dateStr);
+    setFocusedEventId(eventId);
+    setDayModalOpen(true);
+  };
 
   const selectedDayEvents = eventsByDate[selectedDate] || [];
   const selectedDayName = getThaiDayFromDateStr(selectedDate);
@@ -346,12 +472,12 @@ export default function CalendarPage() {
   if (loading) return <LoadingSpinner label="กำลังโหลดปฏิทินกิจกรรม..." />;
 
   return (
-    <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+    <div style={{ maxWidth: 1280, margin: '0 auto' }}>
       <PageHeader
         icon={CalendarIcon}
         eyebrow="COUNCIL CALENDAR"
         title="ปฏิทินกิจกรรมสภานักเรียน"
-        subtitle="แตะที่วันที่บนปฏิทินเพื่อดูรายละเอียดกิจกรรม ตารางเวร หรือเพิ่มนัดหมายใหม่"
+        subtitle="มุมมองปฏิทินรายเดือน — แตะที่วันหรือแถบกิจกรรมเพื่อดูรายละเอียด ตารางเวร หรือแก้ไขนัดหมาย"
         actions={
           canManage ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -374,7 +500,7 @@ export default function CalendarPage() {
           <button type="button" className="btn btn-outline btn-sm" onClick={prevMonth} aria-label="เดือนก่อนหน้า">
             <ChevronLeft size={16} />
           </button>
-          <div style={{ fontWeight: 800, fontSize: 17, color: '#1e0a2e', minWidth: 170, textAlign: 'center' }}>
+          <div style={{ fontWeight: 800, fontSize: 18, color: '#1e0a2e', minWidth: 175, textAlign: 'center' }}>
             {MONTHS_TH[month]} {year + 543}
           </div>
           <button type="button" className="btn btn-outline btn-sm" onClick={nextMonth} aria-label="เดือนถัดไป">
@@ -398,80 +524,201 @@ export default function CalendarPage() {
               className={`btn btn-sm ${filterType === key ? 'btn-primary' : 'btn-outline'}`}
               onClick={() => setFilterType(key)}
             >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 99,
+                  background: filterType === key ? '#ffffff' : meta.barBg,
+                  display: 'inline-block',
+                }}
+              />
               {meta.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Main Split Layout: Monthly Grid + Selected Day Panel */}
-      <div className="swsc-cal-layout">
-        <div className="swsc-cal-grid">
-          {DOW_SHORT.map((d) => (
-            <div key={d} className="swsc-cal-dow">{d}</div>
+      {/* Full-Width Google Calendar Month View */}
+      <div className="swsc-gcal-shell">
+        <div className="swsc-gcal-header">
+          {DOW_SHORT.map((d, idx) => (
+            <div key={d} className={`swsc-gcal-dow${idx === 0 || idx === 6 ? ' is-weekend' : ''}`}>
+              {d}
+            </div>
           ))}
-          {calendarCells.map((cell, idx) => {
-            if (!cell) return <div key={`empty-${idx}`} className="swsc-cal-cell is-empty" />;
-            const dayEvs = eventsByDate[cell.dateStr] || [];
-            const isToday = cell.dateStr === todayStr;
-            const isSelected = cell.dateStr === selectedDate;
-            const isHoliday = disabledDates.some((item) => (typeof item === 'string' ? item === cell.dateStr : item?.date === cell.dateStr));
-            return (
-              <button
-                key={cell.dateStr}
-                type="button"
-                className={`swsc-cal-cell${cell.isWeekend ? ' is-weekend' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
-                onClick={() => setSelectedDate(cell.dateStr)}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                  <span className="swsc-cal-day-num">{cell.day}</span>
-                  {isHoliday && <span style={{ width: 6, height: 6, borderRadius: 99, background: '#dc2626' }} title="วันหยุด" />}
-                </div>
-                {dayEvs.slice(0, 2).map((ev) => {
-                  const meta = EVENT_TYPES[ev.type] || EVENT_TYPES.event;
-                  return (
-                    <div key={ev.id} className="swsc-cal-pill" style={{ background: meta.bg, color: meta.color }}>
-                      {ev.title}
-                    </div>
-                  );
-                })}
-                {dayEvs.length > 2 && (
-                  <div style={{ fontSize: 10.5, fontWeight: 700, color: '#6b21a8', paddingLeft: 4 }}>
-                    +{dayEvs.length - 2} รายการ
-                  </div>
-                )}
-              </button>
-            );
-          })}
         </div>
 
-        {/* Selected Date Detail Panel */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <SectionCard
-            title={`วัน${selectedDayName}ที่ ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}`}
-            subtitle={selectedIsHoliday ? 'วันหยุดพิเศษ (งดเช็คชื่อ)' : selectedIsSubDay ? 'วันเรียนชดเชย (เปิดเช็คชื่อ)' : 'ตารางกิจกรรมประจำวัน'}
-            actions={
-              canManage ? (
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => openAddModal(selectedDate)}>
-                  <Plus size={13} /> เพิ่มวันนี้
-                </button>
-              ) : null
-            }
-          >
+        {calendarWeeks.map((week, wIdx) => {
+          const hasOverflow = week.hiddenCounts.some((c) => c > 0);
+          return (
+            <div key={week.days[0].dateStr || wIdx} className="swsc-gcal-week">
+              {/* Background interactive day cells */}
+              <div className="swsc-gcal-bg-row">
+                {week.days.map((dayObj) => {
+                  const isSelected = dayObj.dateStr === selectedDate && dayModalOpen;
+                  return (
+                    <button
+                      key={dayObj.dateStr}
+                      type="button"
+                      aria-label={`ดูรายละเอียดวันที่ ${dayObj.dateStr}`}
+                      className={`swsc-gcal-bg-cell${!dayObj.isCurrentMonth ? ' is-outside' : ''}${dayObj.isWeekend ? ' is-weekend' : ''}${isSelected ? ' is-selected' : ''}`}
+                      onClick={() => openDayDetail(dayObj.dateStr, null)}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Foreground date numbers + spanning event bars */}
+              <div className="swsc-gcal-content">
+                <div className="swsc-gcal-dates-row">
+                  {week.days.map((dayObj) => {
+                    const isToday = dayObj.dateStr === todayStr;
+                    const isHoliday = holidayDateSet.has(dayObj.dateStr);
+                    const dateLabel = dayObj.day === 1
+                      ? `1 ${MONTHS_SHORT_TH[dayObj.month]}`
+                      : String(dayObj.day);
+                    return (
+                      <div
+                        key={dayObj.dateStr}
+                        className={`swsc-gcal-date-head${!dayObj.isCurrentMonth ? ' is-outside' : ''}${isToday ? ' is-today' : ''}`}
+                      >
+                        <span className="swsc-gcal-day-num">{dateLabel}</span>
+                        {isHoliday && <span className="swsc-gcal-holiday-dot" title="วันหยุดพิเศษ (งดเช็คชื่อ)" />}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="swsc-gcal-lanes">
+                  {week.visibleSegments.map((seg) => {
+                    const meta = EVENT_TYPES[seg.ev.type] || EVENT_TYPES.event;
+                    return (
+                      <button
+                        key={`${seg.ev.id}-${seg.segStart}`}
+                        type="button"
+                        className="swsc-gcal-bar"
+                        title={seg.ev.title}
+                        style={{
+                          gridColumn: `${seg.startCol + 1} / span ${seg.span}`,
+                          gridRow: seg.lane + 1,
+                          background: meta.barBg,
+                          color: meta.barColor,
+                          borderTopLeftRadius: seg.continuesBefore ? 0 : 6,
+                          borderBottomLeftRadius: seg.continuesBefore ? 0 : 6,
+                          borderTopRightRadius: seg.continuesAfter ? 0 : 6,
+                          borderBottomRightRadius: seg.continuesAfter ? 0 : 6,
+                          marginLeft: seg.continuesBefore ? 0 : 3,
+                          marginRight: seg.continuesAfter ? 0 : 3,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openDayDetail(seg.segStart, seg.ev.id);
+                        }}
+                      >
+                        <span className="swsc-gcal-bar-text">{seg.ev.title}</span>
+                      </button>
+                    );
+                  })}
+
+                  {hasOverflow && week.hiddenCounts.map((count, colIdx) => {
+                    if (count <= 0) return null;
+                    const dayObj = week.days[colIdx];
+                    return (
+                      <button
+                        key={`more-${dayObj.dateStr}`}
+                        type="button"
+                        className="swsc-gcal-more-btn"
+                        style={{
+                          gridColumn: colIdx + 1,
+                          gridRow: MAX_VISIBLE_LANES + 1,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openDayDetail(dayObj.dateStr, null);
+                        }}
+                      >
+                        อีก {count} รายการ
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Color Legend */}
+      <div className="swsc-gcal-legend">
+        {Object.entries(EVENT_TYPES).map(([key, meta]) => (
+          <span key={key} className="swsc-gcal-legend-item">
+            <span className="swsc-gcal-legend-swatch" style={{ background: meta.barBg }} />
+            {meta.label}
+          </span>
+        ))}
+      </div>
+
+      {/* Day Detail Modal (opens when clicking any day cell or event bar) */}
+      <Modal
+        open={dayModalOpen}
+        onClose={() => setDayModalOpen(false)}
+        title={`วัน${selectedDayName}ที่ ${new Date(`${selectedDate}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}`}
+        subtitle={
+          selectedIsHoliday
+            ? 'วันหยุดพิเศษ (งดเช็คชื่อและงดเวรประจำวัน)'
+            : selectedIsSubDay
+              ? 'วันเรียนชดเชย (เปิดเช็คชื่อตามตารางชดเชย)'
+              : 'รายละเอียดกิจกรรมและตารางเวรประจำวัน'
+        }
+        width={600}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {canManage && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setDayModalOpen(false);
+                  openAddModal(selectedDate);
+                }}
+              >
+                <Plus size={14} /> เพิ่มกิจกรรมในวันนี้
+              </button>
+            </div>
+          )}
+
+          {/* Events list */}
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#4a1270', marginBottom: 8 }}>
+              กิจกรรมและนัดหมาย ({selectedDayEvents.length})
+            </div>
             {selectedDayEvents.length === 0 ? (
-              <EmptyState icon={CalendarIcon} title="ไม่มีกิจกรรมในวันนี้" description="เลือกวันอื่นบนปฏิทิน หรือกดปุ่มเพิ่มกิจกรรม" />
+              <EmptyState icon={CalendarIcon} title="ไม่มีกิจกรรมในวันนี้" description={canManage ? 'กดปุ่ม "เพิ่มกิจกรรมในวันนี้" เพื่อเพิ่มรายการใหม่' : 'ไม่มีรายการกิจกรรมที่บันทึกไว้ในวันนี้'} />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {selectedDayEvents.map((ev) => {
                   const meta = EVENT_TYPES[ev.type] || EVENT_TYPES.event;
+                  const isFocused = focusedEventId === ev.id;
                   return (
-                    <div key={ev.id} style={{ padding: 12, borderRadius: 12, border: '1px solid #e9dff2', background: '#faf8fc' }}>
+                    <div
+                      key={ev.id}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        border: isFocused ? `1.5px solid ${meta.barBg}` : '1px solid #e9dff2',
+                        borderLeft: `4px solid ${meta.barBg}`,
+                        background: isFocused ? '#faf5ff' : '#fcfbfe',
+                        boxShadow: isFocused ? '0 4px 14px rgba(107, 33, 168, 0.1)' : 'none',
+                      }}
+                    >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                         <div>
-                          <div style={{ fontWeight: 700, fontSize: 14, color: '#1e0a2e' }}>{ev.title}</div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14.5, color: '#1e0a2e' }}>{ev.title}</div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
                             <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-                            {ev.location_category && (
+                            {ev.location_category && !['holiday', 'substitute'].includes(ev.type) && (
                               <StatusBadge tone="purple">
                                 <MapPin size={11} /> {ev.location_category === 'external' ? 'นอกโรงเรียน' : 'ในโรงเรียน'}
                               </StatusBadge>
@@ -479,30 +726,57 @@ export default function CalendarPage() {
                           </div>
                         </div>
                         {canManage && (
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button type="button" className="btn btn-outline btn-sm" onClick={() => openEditModal(ev)} aria-label="แก้ไข">
+                          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => {
+                                setDayModalOpen(false);
+                                openEditModal(ev);
+                              }}
+                              aria-label="แก้ไข"
+                            >
                               <Edit2 size={13} />
                             </button>
-                            <button type="button" className="btn btn-outline btn-sm" onClick={() => setDeleteTarget(ev)} aria-label="ลบ">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => {
+                                setDayModalOpen(false);
+                                setDeleteTarget(ev);
+                              }}
+                              aria-label="ลบ"
+                            >
                               <Trash2 size={13} />
                             </button>
                           </div>
                         )}
                       </div>
-                      <div style={{ fontSize: 12, color: '#71717a', marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ fontSize: 12, color: '#71717a', marginTop: 7, display: 'flex', alignItems: 'center', gap: 6 }}>
                         <Clock size={12} /> {ev.date}{ev.end_date && ev.end_date !== ev.date ? ` – ${ev.end_date}` : ''}{ev.time ? ` • ${ev.time}` : ''}
                       </div>
-                      {ev.description && <p style={{ fontSize: 12.5, color: '#3f3f46', margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{ev.description}</p>}
+                      {ev.description && (
+                        <p style={{ fontSize: 12.5, color: '#3f3f46', margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
+                          {ev.description}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
               </div>
             )}
-          </SectionCard>
+          </div>
 
+          {/* Daily Duties section */}
           {(selectedDayDuties.greeting.length > 0 || selectedDayDuties.clean.length > 0) && (
-            <SectionCard title={`เวรประจำวัน${selectedDayName}`} subtitle="รายชื่อผู้รับผิดชอบ (อัปเดตตามการแทนเวร)">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+            <div style={{ padding: '14px 16px', borderRadius: 14, border: '1px solid #e9dff2', background: '#ffffff' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#1e0a2e' }}>
+                  เวรประจำวัน{selectedDayName}
+                </div>
+                {selectedIsHoliday && <StatusBadge tone="rose">งดเวร (วันหยุด)</StatusBadge>}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                 {selectedDayDuties.greeting.map((g) => (
                   <div key={g.gate} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingBottom: 6, borderBottom: '1px solid #f3eef9' }}>
                     <span style={{ color: '#52525b', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -520,10 +794,10 @@ export default function CalendarPage() {
                   </div>
                 )}
               </div>
-            </SectionCard>
+            </div>
           )}
         </div>
-      </div>
+      </Modal>
 
       {/* Add / Edit Event Modal */}
       <Modal
