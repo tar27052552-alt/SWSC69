@@ -34,8 +34,7 @@ export default function DutiesPage() {
   const { user, checkInState } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'clean' ? 'clean' : 'greeting';
-  const [tab, setTab] = useState(initialTab);
+  const tab = searchParams.get('tab') === 'clean' ? 'clean' : 'greeting';
 
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
@@ -66,7 +65,6 @@ export default function DutiesPage() {
   const todayDayName = getThaiDayFromDateStr(todayStr);
 
   const handleTabChange = (next) => {
-    setTab(next);
     setSearchParams({ tab: next }, { replace: true });
     setNotice(null);
   };

@@ -226,10 +226,9 @@ export function AuthProvider({ children }) {
         return;
       }
       if (profile.must_change_password) {
-        await supabase.auth.signOut();
         if (active) {
           setUser(null);
-          setMustChangePassword(false);
+          setMustChangePassword(true);
         }
         return;
       }
@@ -541,8 +540,8 @@ export function AuthProvider({ children }) {
         const diff = Date.now() - parseInt(lastActive, 10);
         if (diff > TIMEOUT_MS) {
           console.log('Session timed out due to inactivity.');
-          logout();
-          window.location.reload(); // Force refresh back to login page
+          localStorage.removeItem('sc_last_active');
+          logout().finally(() => window.location.reload());
           return;
         }
       }

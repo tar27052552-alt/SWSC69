@@ -24,7 +24,7 @@ export default function AdminPage() {
   const { isAdmin, isPresident, user } = useAuth();
   const canAccess = Boolean(isAdmin || isPresident);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [adminTab, setAdminTab] = useState(searchParams.get('tab') === 'gps' ? 'gps' : 'users');
+  const adminTab = searchParams.get('tab') === 'gps' ? 'gps' : 'users';
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -35,20 +35,24 @@ export default function AdminPage() {
   const [editUser, setEditUser] = useState(null);
   const [form, setForm] = useState(initForm);
 
-  const mapUserRow = (r) => ({
-    id: r.id,
-    name: r.name,
-    nickname: r.nickname,
-    studentId: r.student_id || '',
-    phone: r.phone || '',
-    deptId: r.dept_id,
-    role: r.role,
-    position: r.position,
-    avatar: r.avatar || r.nickname?.substring(0, 1) || r.name?.charAt(0) || 'U',
-    profileImage: r.avatar && r.avatar.length > 50 ? r.avatar : null,
-    avatarColor: r.avatar_color || AVATAR_COLORS[0],
-    banned: r.banned || false,
-  });
+  const mapUserRow = (r) => {
+    const isImg = typeof r.avatar === 'string' && (r.avatar.startsWith('data:image') || r.avatar.startsWith('http'));
+    const fallbackInitial = r.nickname?.substring(0, 1) || r.name?.charAt(0) || 'U';
+    return {
+      id: r.id,
+      name: r.name,
+      nickname: r.nickname,
+      studentId: r.student_id || '',
+      phone: r.phone || '',
+      deptId: r.dept_id,
+      role: r.role,
+      position: r.position,
+      avatar: isImg ? fallbackInitial : (r.avatar || fallbackInitial),
+      profileImage: isImg ? r.avatar : null,
+      avatarColor: r.avatar_color || AVATAR_COLORS[0],
+      banned: r.banned || false,
+    };
+  };
 
   const loadUsers = async () => {
     setLoading(true);
@@ -264,7 +268,6 @@ export default function AdminPage() {
         ]}
         active={adminTab}
         onChange={(id) => {
-          setAdminTab(id);
           setSearchParams(id === 'gps' ? { tab: 'gps' } : {}, { replace: true });
         }}
       />
@@ -446,9 +449,11 @@ export default function AdminPage() {
                               background: u.avatarColor || 'var(--primary)',
                               color: '#fff', fontWeight: 800, fontSize: 15,
                               display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              flexShrink: 0, boxShadow: 'var(--shadow-sm)'
+                              flexShrink: 0, boxShadow: 'var(--shadow-sm)', overflow: 'hidden',
                             }}>
-                              {u.avatar}
+                              {u.profileImage ? (
+                                <img src={u.profileImage} alt={u.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              ) : u.avatar}
                             </div>
                             <div>
                               <div style={{ fontWeight: 700, color: 'var(--text)', fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>

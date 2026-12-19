@@ -173,7 +173,7 @@ export default function MyAttendancePage() {
     }
 
     const isDayEnabled = enabledDays.includes(dayName);
-    const isDateDisabled = disabledDates.includes(dateStr);
+    const isDateDisabled = disabledDates.some(item => (typeof item === 'string' ? item : item?.date) === dateStr);
     const isBeforeStart = startDate && dateStr < startDate;
     const isRequired = isDayEnabled && !isDateDisabled && !isBeforeStart;
 
@@ -403,7 +403,7 @@ export default function MyAttendancePage() {
       {/* Modal ดูรูปขยาย */}
       {selectedPhoto && (
         <div className="modal-overlay" onClick={() => setSelectedPhoto(null)} style={{ zIndex: 9999 }}>
-          <div className="modal-box" style={{ maxWidth: 380, padding: 16, textAlign: 'center' }}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380, padding: 16, textAlign: 'center' }}>
             <div className="modal-header" style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontWeight: 700, fontSize: 15, color: '#37474f' }}>📷 รูปถ่ายการเช็คชื่อ</span>
               <button onClick={() => setSelectedPhoto(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9e9e9e' }}>

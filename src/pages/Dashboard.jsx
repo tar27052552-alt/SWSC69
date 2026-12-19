@@ -182,10 +182,11 @@ export default function Dashboard() {
         if (settingsMap.greeting_duty_active !== false && settingsMap.greeting_duty_active !== 'false' && hhmm >= 711) {
           const { data: existingFines } = await supabase
             .from('discipline_fines')
-            .select('nickname')
+            .select('user_id, nickname')
             .eq('date', todayStr)
             .eq('violation', 'ไม่ปฏิบัติเวรไหว้');
-          const finedNicks = new Set((existingFines || []).map((f) => f.nickname));
+          const finedNicks = new Set((existingFines || []).map((f) => f.nickname).filter(Boolean));
+          const finedUserIds = new Set((existingFines || []).map((f) => String(f.user_id || '')).filter(Boolean));
           const checkedNicks = new Set(todayGreetChecks.map((g) => g.nickname));
 
           for (const sched of todayScheds.filter((s) => s.type === 'greeting')) {
@@ -195,8 +196,9 @@ export default function Dashboard() {
               const eff = (d[gate] || []).map((m) => resolveEffectiveSubstitute(m, gSwaps));
               for (const nick of eff) {
                 const u = userByNick[nick];
-                if (!u || checkedNicks.has(nick) || finedNicks.has(nick)) continue;
+                if (!u || checkedNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
                 finedNicks.add(nick);
+                finedUserIds.add(String(u.id));
                 const amount = u.dept_id === 2 ? 40 : 20;
                 const note = `ไม่รายงานเวรยืนไหว้ (${GATE_LABELS[gate]}) ภายในเวลา 07:10 น.${u.dept_id === 2 ? ' (สารวัตรฯ x2)' : ''}`;
                 const { error } = await supabase.from('discipline_fines').insert({
@@ -229,10 +231,11 @@ export default function Dashboard() {
         if (settingsMap.clean_duty_active !== false && settingsMap.clean_duty_active !== 'false' && hhmm >= 1801) {
           const { data: existingFines } = await supabase
             .from('discipline_fines')
-            .select('nickname')
+            .select('user_id, nickname')
             .eq('date', todayStr)
             .eq('violation', 'ไม่ทำเวรห้องสภา');
-          const finedNicks = new Set((existingFines || []).map((f) => f.nickname));
+          const finedNicks = new Set((existingFines || []).map((f) => f.nickname).filter(Boolean));
+          const finedUserIds = new Set((existingFines || []).map((f) => String(f.user_id || '')).filter(Boolean));
           const checkedNicks = new Set(todayCleanChecks.map((c) => c.nickname));
 
           for (const sched of todayScheds.filter((s) => s.type === 'clean_room')) {
@@ -240,8 +243,9 @@ export default function Dashboard() {
             const eff = (sched.data?.members || []).map((m) => resolveEffectiveSubstitute(m, cSwaps));
             for (const nick of eff) {
               const u = userByNick[nick];
-              if (!u || checkedNicks.has(nick) || finedNicks.has(nick)) continue;
+              if (!u || checkedNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
               finedNicks.add(nick);
+              finedUserIds.add(String(u.id));
               const amount = u.dept_id === 2 ? 40 : 20;
               const note = `ไม่รายงานเวรห้องสภาภายในเวลา 18:00 น.${u.dept_id === 2 ? ' (สารวัตรฯ x2)' : ''}`;
               const { error } = await supabase.from('discipline_fines').insert({
@@ -355,10 +359,34 @@ export default function Dashboard() {
               : eventContext?.mode === 'exempt'
                 ? 'มีกิจกรรมยกเว้น'
                 : isCheckedIn
-                  ? checkInState.status === 'late' ? 'มาสาย' : 'มาตรงเวลา'
+                  ? (
+                    checkInState.status === 'late'
+                      ? 'มาสาย'
+                      : checkInState.status === 'leave'
+                        ? 'ลา'
+                        : checkInState.status === 'missing' || checkInState.status === 'absent'
+                          ? 'ขาด'
+                          : checkInState.status === 'activity'
+                            ? 'ร่วมกิจกรรม'
+                            : 'มาตรงเวลา'
+                  )
                   : 'แตะเพื่อไปหน้าเช็คชื่อ'
           }
-          tone={isCheckedIn ? 'emerald' : 'purple'}
+          tone={
+            isHolidayCheckInOff
+              ? 'purple'
+              : isCheckedIn
+                ? (
+                  checkInState.status === 'missing' || checkInState.status === 'absent'
+                    ? 'rose'
+                    : checkInState.status === 'late'
+                      ? 'gold'
+                      : checkInState.status === 'leave'
+                        ? 'purple'
+                        : 'emerald'
+                )
+                : 'purple'
+          }
           onClick={() => navigate('/checkin')}
         />
         <StatCard
@@ -373,7 +401,14 @@ export default function Dashboard() {
           icon={Banknote}
           label="ยอดค้างชำระทั้งหมด"
           value={`${totalOwed.toLocaleString()} ฿`}
-          sub={unpaidFinesCount ? `ค่าปรับ ${unpaidFinesCount} รายการ` : 'ไม่มียอดค้างชำระ'}
+          sub={
+            totalOwed > 0
+              ? [
+                unpaidFinesCount ? `ค่าปรับ ${unpaidFinesCount} รายการ` : '',
+                unpaidFeesTotal > 0 ? `ค่าบำรุง ${unpaidFeesTotal.toLocaleString()} ฿` : '',
+              ].filter(Boolean).join(' • ')
+              : 'ไม่มียอดค้างชำระ'
+          }
           tone={totalOwed > 0 ? 'rose' : 'emerald'}
           onClick={() => navigate('/my-fines')}
         />

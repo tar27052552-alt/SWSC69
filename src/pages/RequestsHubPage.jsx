@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Camera, Megaphone, Send, Warehouse, CheckCircle2, Clock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../supabaseClient';
+import { getThaiTodayStr } from '../lib/dutyHelper';
 import { PageHeader, SectionCard, TabBar, StatusBadge, EmptyState, InlineAlert, Field, LoadingSpinner } from '../components/ui/CouncilUI';
 
 const TABS = [
@@ -16,8 +17,7 @@ const TH_DAYS = ['อาทิตย์', 'จันทร์', 'อังคา
 export default function RequestsHubPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = TABS.some((t) => t.id === searchParams.get('tab')) ? searchParams.get('tab') : 'pr';
-  const [tab, setTab] = useState(initialTab);
+  const tab = TABS.some((t) => t.id === searchParams.get('tab')) ? searchParams.get('tab') : 'pr';
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -32,7 +32,6 @@ export default function RequestsHubPage() {
   const [facForm, setFacForm] = useState({ title: '', event_date: '', time: '', chairs: '0', tables: '0', other: '' });
 
   const handleTabChange = (nextTab) => {
-    setTab(nextTab);
     setSearchParams({ tab: nextTab }, { replace: true });
   };
 
@@ -72,7 +71,7 @@ export default function RequestsHubPage() {
     setBusy(true);
     setNotice(null);
     try {
-      const targetDate = prForm.for_date || new Date().toISOString().slice(0, 10);
+      const targetDate = prForm.for_date || getThaiTodayStr();
       const dayName = TH_DAYS[new Date(`${targetDate}T00:00:00`).getDay()] || '';
       const { error } = await supabase.from('pr_news').insert({
         headline: prForm.headline.trim(),
@@ -133,7 +132,7 @@ export default function RequestsHubPage() {
       const { error } = await supabase.from('facilities_requests').insert({
         title: facForm.title.trim(),
         requester: user.nickname || user.name || '',
-        event_date: facForm.event_date || new Date().toISOString().slice(0, 10),
+        event_date: facForm.event_date || getThaiTodayStr(),
         time: facForm.time.trim() || '-',
         chairs: Number(facForm.chairs || 0),
         tables: Number(facForm.tables || 0),

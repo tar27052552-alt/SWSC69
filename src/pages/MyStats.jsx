@@ -59,13 +59,17 @@ export default function MyStats() {
           .from('secretary_meetings')
           .select('*');
         if (meetingData) {
-          const nameLower = user.name?.toLowerCase() || '';
-          const nickLower = user.nickname?.toLowerCase() || '';
+          const nameLower = (user.name || '').trim().toLowerCase();
+          const nickLower = (user.nickname || '').trim().toLowerCase();
           const attended = meetingData.filter(m => {
             const arr = Array.isArray(m.attendees) ? m.attendees : [];
             return arr.some(attendee => {
-              const attLower = String(attendee).toLowerCase();
-              return attLower.includes(nameLower) || attLower.includes(nickLower) || nameLower.includes(attLower) || nickLower.includes(attLower);
+              const attLower = String(attendee || '').trim().toLowerCase();
+              if (!attLower) return false;
+              return (
+                (nameLower && (attLower.includes(nameLower) || nameLower.includes(attLower))) ||
+                (nickLower && (attLower.includes(nickLower) || nickLower.includes(attLower)))
+              );
             });
           }).length;
           setMeetingCount({ attended, total: meetingData.length });

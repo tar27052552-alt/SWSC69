@@ -308,7 +308,7 @@ export default function ManagePoliciesPage() {
       title: p.title || '',
       category: p.category || 'นโยบายด้านประชาธิปไตย',
       icon: p.icon || '🎯',
-      progress: p.progress || 80,
+      progress: p.progress ?? 80,
       status: p.status || 'กำลังดำเนินการ',
       status_color: p.status_color || '#3b82f6',
       description: p.description || '',

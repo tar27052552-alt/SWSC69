@@ -149,7 +149,7 @@ export default function DisciplinePage() {
           user_name: member.name,
           nickname: member.nickname,
           date: selectedDate,
-          time: status === 'leave' ? 'ลา' : status === 'absent' ? '-' : 'บันทึกโดยปกครอง',
+          time: status === 'leave' ? 'ลา' : (status === 'missing' || status === 'absent') ? '-' : 'บันทึกโดยปกครอง',
           status,
           is_manual: true,
         });
@@ -451,14 +451,14 @@ export default function DisciplinePage() {
                         ? ''
                         : rec.status === 'present'
                           ? 'on_time'
-                          : rec.status === 'missing'
-                            ? 'absent'
+                          : rec.status === 'absent'
+                            ? 'missing'
                             : rec.status;
                       const selectStyleMap = {
                         on_time: { backgroundColor: '#f0fdf4', borderColor: '#86efac', color: '#15803d' },
                         late: { backgroundColor: '#fffbeb', borderColor: '#fcd34d', color: '#b45309' },
                         leave: { backgroundColor: '#faf5ff', borderColor: '#d8b4fe', color: '#6b21a8' },
-                        absent: { backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' },
+                        missing: { backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' },
                       };
                       const statusColors = selectStyleMap[currentStatus] || { backgroundColor: '#fcfbff', borderColor: '#dfd4ec', color: '#71717a' };
                       return (
@@ -511,7 +511,7 @@ export default function DisciplinePage() {
                                 <option value="on_time">ปกติ</option>
                                 <option value="late">สาย</option>
                                 <option value="leave">ลา</option>
-                                <option value="absent">ขาด</option>
+                                <option value="missing">ขาด</option>
                               </select>
                             </td>
                           )}

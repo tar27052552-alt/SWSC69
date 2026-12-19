@@ -162,7 +162,7 @@ export default function AnnouncementsPage() {
       title: ann.headline || '',
       imagePreview: ann.image_url,
       imageFile: null,
-      link_url: ann.detail || '',
+      link_url: ann.detail && ann.detail !== '-' ? ann.detail : '',
       is_active: ann.category === 'ประกาศ',
     });
     setShowFormModal(true);
@@ -593,30 +593,32 @@ export default function AnnouncementsPage() {
                       }}>
                         {idx + 1}
                       </div>
-                      <div style={{ display: 'flex', gap: 3 }}>
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleMoveAnn(idx, 'up')}
-                            title="เลื่อนขึ้น"
-                            className="btn btn-gray btn-sm"
-                            style={{ padding: 4 }}
-                          >
-                            <ArrowUp size={12} />
-                          </button>
-                        )}
-                        {idx < announcements.length - 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleMoveAnn(idx, 'down')}
-                            title="เลื่อนลง"
-                            className="btn btn-gray btn-sm"
-                            style={{ padding: 4 }}
-                          >
-                            <ArrowDown size={12} />
-                          </button>
-                        )}
-                      </div>
+                      {search.trim() === '' && activeFilter === 'all' && (
+                        <div style={{ display: 'flex', gap: 3 }}>
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleMoveAnn(idx, 'up')}
+                              title="เลื่อนขึ้น"
+                              className="btn btn-gray btn-sm"
+                              style={{ padding: 4 }}
+                            >
+                              <ArrowUp size={12} />
+                            </button>
+                          )}
+                          {idx < filteredAnnouncements.length - 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleMoveAnn(idx, 'down')}
+                              title="เลื่อนลง"
+                              className="btn btn-gray btn-sm"
+                              style={{ padding: 4 }}
+                            >
+                              <ArrowDown size={12} />
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Announcement Image Preview */}

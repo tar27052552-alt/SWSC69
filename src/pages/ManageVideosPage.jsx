@@ -2,6 +2,7 @@ import { acceptUploadFile, assertUploadSize } from '../lib/uploadLimits';
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
+import { getThaiTodayStr } from '../lib/dutyHelper';
 import { 
   Camera, Trash2, Edit2, X, Plus, Save, ExternalLink, 
   Search, Play, Video, HardDrive, Calendar, 
@@ -283,7 +284,7 @@ export default function ManageVideosPage() {
     const total = videos.length;
     const ytCount = videos.filter(v => getVideoPlatform(v.video_url) === 'youtube').length;
     const driveCount = videos.filter(v => getVideoPlatform(v.video_url) === 'drive').length;
-    const currentMonthStr = new Date().toISOString().slice(0, 7);
+    const currentMonthStr = getThaiTodayStr().slice(0, 7);
     const thisMonthCount = videos.filter(v => (v.created_at || '').startsWith(currentMonthStr)).length;
 
     return { total, ytCount, driveCount, thisMonthCount };

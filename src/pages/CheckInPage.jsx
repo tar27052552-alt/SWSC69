@@ -97,7 +97,7 @@ export default function CheckInPage() {
           if (dates) setDisabledDates(dates);
           if (subDates) setSubstituteDates(subDates);
           if (startD) setStartDate(startD);
-          if (checkInAct !== undefined) setCheckInActive(checkInAct !== 'false');
+          if (checkInAct !== undefined) setCheckInActive(checkInAct !== false && checkInAct !== 'false');
 
           if (sLat) setSchoolCenterLat(String(sLat));
           if (sLng) setSchoolCenterLng(String(sLng));

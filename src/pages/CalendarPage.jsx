@@ -34,7 +34,7 @@ const GATE_LABELS = {
   gate3: 'ประตูหน้า รร.',
 };
 
-const SUBSTITUTE_DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์'];
+const SUBSTITUTE_DAYS = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์'];
 
 function formatDateStr(y, m, d) {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -140,7 +140,7 @@ export default function CalendarPage() {
 
   const selectedDayEvents = eventsByDate[selectedDate] || [];
   const selectedDayName = getThaiDayFromDateStr(selectedDate);
-  const selectedIsHoliday = disabledDates.includes(selectedDate);
+  const selectedIsHoliday = disabledDates.some((item) => (typeof item === 'string' ? item === selectedDate : item?.date === selectedDate));
   const selectedIsSubDay = substituteDates.some((item) => (typeof item === 'string' ? item === selectedDate : item?.date === selectedDate));
 
   // Duties for selected day
@@ -209,7 +209,7 @@ export default function CalendarPage() {
       time: ev.time || '',
       type: ev.type || 'event',
       locationCategory: ev.location_category || 'internal',
-      substituteForDay: ev.substitute_for_day || 'จันทร์',
+      substituteForDay: ev.substitute_for_day === 'พฤหัสบดี' ? 'พฤหัส' : (ev.substitute_for_day || 'จันทร์'),
       desc: ev.description || '',
     });
     setDayRules(syncDayRules(start, end, {}));
@@ -377,7 +377,7 @@ export default function CalendarPage() {
             const dayEvs = eventsByDate[cell.dateStr] || [];
             const isToday = cell.dateStr === todayStr;
             const isSelected = cell.dateStr === selectedDate;
-            const isHoliday = disabledDates.includes(cell.dateStr);
+            const isHoliday = disabledDates.some((item) => (typeof item === 'string' ? item === cell.dateStr : item?.date === cell.dateStr));
             return (
               <button
                 key={cell.dateStr}
@@ -526,9 +526,6 @@ export default function CalendarPage() {
                 }}
                 required
               />
-            </Field>
-            <Field label="ช่วงเวลา (ถ้ามี)">
-              <input className="input" value={form.time} onChange={(e) => setForm((p) => ({ ...p, time: e.target.value }))} placeholder="เช่น 08:30 - 15:00" />
             </Field>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
