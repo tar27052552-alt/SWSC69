@@ -209,8 +209,30 @@ export default function SchedulesPage() {
     e.preventDefault();
     if (!canManage) return;
     if (!swapForm.date || !swapForm.original_nickname || !swapForm.substitute_nickname) return;
-    if (swapForm.original_nickname === swapForm.substitute_nickname) {
+    const origNick = swapForm.original_nickname.trim();
+    const subNick = swapForm.substitute_nickname.trim();
+    if (origNick === subNick) {
       setNotice({ tone: 'error', text: 'ผู้มีเวรเดิมและผู้ที่มาแทนต้องไม่ใช่คนเดียวกัน' });
+      return;
+    }
+    // Validate that the selected original_nickname is actually scheduled for this date & duty_type
+    const targetDay = getThaiDayFromDateStr(swapForm.date);
+    let scheduledForSlot;
+    if (swapForm.duty_type.startsWith('greeting_')) {
+      const gateKey = swapForm.duty_type.replace('greeting_', '');
+      const row = getScheduleRow(targetDay, 'greeting');
+      scheduledForSlot = (row?.data?.[gateKey] || []).map((n) => String(n || '').trim());
+    } else {
+      const row = getScheduleRow(targetDay, swapForm.duty_type);
+      scheduledForSlot = (row?.data?.members || []).map((n) => String(n || '').trim());
+    }
+    const existingSwapsForSlot = swaps.filter((s) => s.date === swapForm.date && s.duty_type === swapForm.duty_type);
+    const effectiveScheduled = scheduledForSlot.map((n) => resolveEffectiveSubstitute(n, existingSwapsForSlot));
+    if (scheduledForSlot.length > 0 && !scheduledForSlot.includes(origNick) && !effectiveScheduled.includes(origNick)) {
+      setNotice({
+        tone: 'error',
+        text: `ไม่พบชื่อ "${origNick}" ในเวร ${DUTY_LABELS[swapForm.duty_type] || swapForm.duty_type} วัน${targetDay} (รายชื่อเวรนี้คือ: ${effectiveScheduled.filter((n) => n && n !== '–').join(', ') || 'ไม่มี'}) — กรุณาเลือกประตู/ประเภทเวรให้ตรง`,
+      });
       return;
     }
     setBusy(true);
@@ -219,8 +241,8 @@ export default function SchedulesPage() {
       const { error } = await supabase.from('duty_swaps').insert({
         date: swapForm.date,
         duty_type: swapForm.duty_type,
-        original_nickname: swapForm.original_nickname,
-        substitute_nickname: swapForm.substitute_nickname,
+        original_nickname: origNick,
+        substitute_nickname: subNick,
         created_by: user.nickname || user.name,
       });
       if (error) throw error;

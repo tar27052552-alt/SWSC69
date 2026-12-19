@@ -69,18 +69,22 @@ export function resolveEffectiveSubstitute(originalNickname, swapsForDay = []) {
     return originalNickname;
   }
 
-  let current = originalNickname.trim();
-  const visited = new Set();
+  // Sort newest first so if an admin creates a replacement swap for the same person, the latest wins
+  const ordered = [...(swapsForDay || [])].sort((a, b) =>
+    String(b?.created_at || '').localeCompare(String(a?.created_at || '')),
+  );
 
-  while (current && !visited.has(current)) {
-    visited.add(current);
-    // Find the latest swap where original_nickname is current
-    const match = swapsForDay.find(s => s.original_nickname?.trim() === current);
-    if (match && match.substitute_nickname?.trim()) {
-      current = match.substitute_nickname.trim();
-    } else {
+  let current = originalNickname.trim();
+  const visited = new Set([current]);
+
+  while (current) {
+    const match = ordered.find((s) => s.original_nickname?.trim() === current);
+    const next = match?.substitute_nickname?.trim();
+    if (!next || visited.has(next)) {
       break;
     }
+    visited.add(next);
+    current = next;
   }
 
   return current;

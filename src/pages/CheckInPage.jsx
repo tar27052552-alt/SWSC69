@@ -222,8 +222,10 @@ export default function CheckInPage() {
 
     // Determine if user has greeting duty and which gate
     let userAssignedGate = null;
-    const todaySchedule = greetingSchedules.find(s => s.day === todayDayName);
-    if (todaySchedule && user?.nickname) {
+    const effectiveDayName = dayStatus?.effectiveDayName || todayDayName;
+    const myNick = (user?.nickname || '').trim();
+    const todaySchedule = greetingSchedules.find(s => s.day === effectiveDayName);
+    if (todaySchedule && myNick) {
       const scheduleData = todaySchedule.data || {};
       const gate1Swaps = todaySwaps.filter(s => s.duty_type === 'greeting_gate1');
       const gate2Swaps = todaySwaps.filter(s => s.duty_type === 'greeting_gate2');
@@ -233,9 +235,9 @@ export default function CheckInPage() {
       const effectiveGate2 = (scheduleData.gate2 || []).map(n => resolveEffectiveSubstitute(n, gate2Swaps));
       const effectiveGate3 = (scheduleData.gate3 || []).map(n => resolveEffectiveSubstitute(n, gate3Swaps));
 
-      if (effectiveGate1.includes(user.nickname)) userAssignedGate = 'gate1';
-      else if (effectiveGate2.includes(user.nickname)) userAssignedGate = 'gate2';
-      else if (effectiveGate3.includes(user.nickname)) userAssignedGate = 'gate3';
+      if (effectiveGate1.includes(myNick)) userAssignedGate = 'gate1';
+      else if (effectiveGate2.includes(myNick)) userAssignedGate = 'gate2';
+      else if (effectiveGate3.includes(myNick)) userAssignedGate = 'gate3';
     }
 
     const optionsHigh = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 };
@@ -363,8 +365,9 @@ export default function CheckInPage() {
     }
     
     let hasGreetingDuty = false;
+    const myNick = (user?.nickname || '').trim();
     const todaySchedule = greetingSchedules.find(s => s.day === todayName);
-    if (todaySchedule && user?.nickname) {
+    if (todaySchedule && myNick) {
       const scheduleData = todaySchedule.data || {};
       const gate1Swaps = todaySwaps.filter(s => s.duty_type === 'greeting_gate1');
       const gate2Swaps = todaySwaps.filter(s => s.duty_type === 'greeting_gate2');
@@ -374,9 +377,9 @@ export default function CheckInPage() {
       const effectiveGate2 = (scheduleData.gate2 || []).map(n => resolveEffectiveSubstitute(n, gate2Swaps));
       const effectiveGate3 = (scheduleData.gate3 || []).map(n => resolveEffectiveSubstitute(n, gate3Swaps));
 
-      if (effectiveGate1.includes(user.nickname) ||
-          effectiveGate2.includes(user.nickname) ||
-          effectiveGate3.includes(user.nickname)) {
+      if (effectiveGate1.includes(myNick) ||
+          effectiveGate2.includes(myNick) ||
+          effectiveGate3.includes(myNick)) {
         hasGreetingDuty = true;
       }
     }

@@ -106,6 +106,7 @@ export default function DutiesPage() {
       const swaps = swapRes.data || [];
       setTodaySwaps(swaps);
 
+      const myNick = (user.nickname || '').trim();
       let foundGate = null;
       let foundClean = false;
       const effectiveScheds = (schedRes.data || []).filter((s) => s.day === status.effectiveDayName);
@@ -116,12 +117,12 @@ export default function DutiesPage() {
             ['gate1', 'gate2', 'gate3'].forEach((gate) => {
               const gSwaps = swaps.filter((s) => s.duty_type === `greeting_${gate}`);
               const eff = (d[gate] || []).map((m) => resolveEffectiveSubstitute(m, gSwaps));
-              if (user.nickname && eff.includes(user.nickname)) foundGate = gate;
+              if (myNick && eff.includes(myNick)) foundGate = gate;
             });
           } else if (sched.type === 'clean_room') {
             const cSwaps = swaps.filter((s) => s.duty_type === 'clean_room');
             const eff = (d.members || []).map((m) => resolveEffectiveSubstitute(m, cSwaps));
-            if (user.nickname && eff.includes(user.nickname)) foundClean = true;
+            if (myNick && eff.includes(myNick)) foundClean = true;
           }
         });
       }
@@ -141,8 +142,17 @@ export default function DutiesPage() {
     const timer = setTimeout(() => {
       loadDutyState();
     }, 0);
-    return () => clearTimeout(timer);
-  }, [loadDutyState]);
+    const channel = supabase
+      .channel(`duties-swaps-${todayStr}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'duty_swaps' }, () => {
+        loadDutyState();
+      })
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [loadDutyState, todayStr]);
 
   const verifyGateGps = () => {
     if (!myGreetingGate) return;
