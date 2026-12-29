@@ -92,43 +92,44 @@ export default function Dashboard() {
           ? (schedRes.data || []).filter((s) => s.day === status.effectiveDayName)
           : [];
 
+        const myNick = (user.nickname || '').trim();
         effectiveScheds.forEach((sched) => {
           const d = sched.data || {};
           if (sched.type === 'greeting') {
             ['gate1', 'gate2', 'gate3'].forEach((gate) => {
               const gSwaps = swaps.filter((s) => s.duty_type === `greeting_${gate}`);
-              const base = d[gate] || [];
+              const base = (d[gate] || []).map((m) => String(m || '').trim());
               const eff = base.map((m) => resolveEffectiveSubstitute(m, gSwaps));
-              if (user.nickname && eff.includes(user.nickname)) {
+              if (myNick && eff.includes(myNick)) {
                 myGate = gate;
                 duties.push({
                   type: 'greeting',
                   gate,
                   label: `เวรยืนไหว้ (${GATE_LABELS[gate] || gate})`,
-                  isSub: !base.includes(user.nickname),
+                  isSub: !base.includes(myNick),
                 });
               }
             });
           } else if (sched.type === 'clean_room') {
             const cSwaps = swaps.filter((s) => s.duty_type === 'clean_room');
-            const base = d.members || [];
+            const base = (d.members || []).map((m) => String(m || '').trim());
             const eff = base.map((m) => resolveEffectiveSubstitute(m, cSwaps));
-            if (user.nickname && eff.includes(user.nickname)) {
+            if (myNick && eff.includes(myNick)) {
               duties.push({
                 type: 'clean',
                 label: 'เวรทำความสะอาดห้องสภา',
-                isSub: !base.includes(user.nickname),
+                isSub: !base.includes(myNick),
               });
             }
           } else if (sched.type === 'national_flag' || sched.type === 'color_flag') {
             const fSwaps = swaps.filter((s) => s.duty_type === sched.type);
-            const base = d.members || [];
+            const base = (d.members || []).map((m) => String(m || '').trim());
             const eff = base.map((m) => resolveEffectiveSubstitute(m, fSwaps));
-            if (user.nickname && eff.includes(user.nickname)) {
+            if (myNick && eff.includes(myNick)) {
               duties.push({
                 type: 'flag',
                 label: sched.type === 'national_flag' ? 'เวรเชิญธงชาติ' : 'เวรเชิญธงสี',
-                isSub: !base.includes(user.nickname),
+                isSub: !base.includes(myNick),
               });
             }
           }
@@ -136,10 +137,10 @@ export default function Dashboard() {
 
         setTodayDuties(duties);
         setGreetingDone(
-          Boolean(myGate && (greetRes.data || []).some((g) => g.nickname === user.nickname && g.status === 'done')),
+          Boolean(myGate && (greetRes.data || []).some((g) => (g.nickname || '').trim() === myNick && (g.status === 'done' || g.status === 'late'))),
         );
         setCleanDone(
-          (cleanRes.data || []).some((c) => c.nickname === user.nickname && c.status === 'done'),
+          (cleanRes.data || []).some((c) => (c.nickname || '').trim() === myNick && c.status === 'done'),
         );
 
         const unpaidFines = finesRes.data || [];
@@ -176,39 +177,46 @@ export default function Dashboard() {
 
         const { data: allUsers } = await supabase.from('users').select('id, name, nickname, dept_id');
         if (!allUsers?.length) return;
-        const userByNick = Object.fromEntries(allUsers.filter((u) => u.nickname).map((u) => [u.nickname, u]));
+        const userByNick = Object.fromEntries(
+          allUsers
+            .filter((u) => u.nickname && u.nickname.trim())
+            .map((u) => [u.nickname.trim(), u]),
+        );
 
-        // 1. Missing or Late Greeting Duty after 07:10 (fine 100 THB)
+        // 1. Missing or Late Greeting Duty after 07:10 (fine 100 THB — fines effective substitute on swaps)
         if (settingsMap.greeting_duty_active !== false && settingsMap.greeting_duty_active !== 'false' && hhmm >= 711) {
           const { data: existingFines } = await supabase
             .from('discipline_fines')
             .select('user_id, nickname')
             .eq('date', todayStr)
             .eq('violation', 'ไม่ปฏิบัติเวรไหว้');
-          const finedNicks = new Set((existingFines || []).map((f) => f.nickname).filter(Boolean));
+          const finedNicks = new Set((existingFines || []).map((f) => (f.nickname || '').trim()).filter(Boolean));
           const finedUserIds = new Set((existingFines || []).map((f) => String(f.user_id || '')).filter(Boolean));
           const onTimeNicks = new Set(
             todayGreetChecks
               .filter((g) => g.status !== 'late')
-              .map((g) => g.nickname),
+              .map((g) => (g.nickname || '').trim())
+              .filter(Boolean),
           );
 
           for (const sched of todayScheds.filter((s) => s.type === 'greeting')) {
             const d = sched.data || {};
             for (const gate of ['gate1', 'gate2', 'gate3']) {
               const gSwaps = todaySwaps.filter((s) => s.duty_type === `greeting_${gate}`);
-              const eff = (d[gate] || []).map((m) => resolveEffectiveSubstitute(m, gSwaps));
-              for (const nick of eff) {
-                const u = userByNick[nick];
-                if (!u || onTimeNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
-                finedNicks.add(nick);
+              const baseMembers = (d[gate] || []).map((m) => String(m || '').trim()).filter((m) => m && m !== '–');
+              for (const origNick of baseMembers) {
+                const effNick = (resolveEffectiveSubstitute(origNick, gSwaps) || '').trim();
+                const u = userByNick[effNick];
+                if (!u || onTimeNicks.has(effNick) || finedNicks.has(effNick) || finedUserIds.has(String(u.id))) continue;
+                finedNicks.add(effNick);
                 finedUserIds.add(String(u.id));
                 const amount = 100;
-                const note = `มาเวรยืนไหว้สายหลัง 07:10 น. หรือไม่รายงานเวร (${GATE_LABELS[gate]})`;
+                const subTag = effNick !== origNick ? ` (รับเวรแทน ${origNick})` : '';
+                const note = `มาเวรยืนไหว้สายหลัง 07:10 น. หรือไม่รายงานเวร (${GATE_LABELS[gate]})${subTag}`;
                 const { error } = await supabase.from('discipline_fines').insert({
                   user_id: String(u.id),
                   user_name: u.name,
-                  nickname: nick,
+                  nickname: effNick,
                   violation: 'ไม่ปฏิบัติเวรไหว้',
                   amount,
                   date: todayStr,
@@ -218,7 +226,7 @@ export default function Dashboard() {
                 });
                 if (!error) {
                   sendDiscordEmbedViaGAS(
-                    `🔴 [ปรับอัตโนมัติ] ${nick} เวรยืนไหว้หลัง 07:10 น.`,
+                    `🔴 [ปรับอัตโนมัติ] ${effNick} เวรยืนไหว้หลัง 07:10 น.`,
                     `โดนปรับ **${amount} บาท** — ${note} (${todayStr})`,
                     15158332,
                     [],
@@ -231,31 +239,33 @@ export default function Dashboard() {
           }
         }
 
-        // 2. Missing Clean Room Duty after 18:00
+        // 2. Missing Clean Room Duty after 18:00 (fines effective substitute on swaps)
         if (settingsMap.clean_duty_active !== false && settingsMap.clean_duty_active !== 'false' && hhmm >= 1801) {
           const { data: existingFines } = await supabase
             .from('discipline_fines')
             .select('user_id, nickname')
             .eq('date', todayStr)
             .eq('violation', 'ไม่ทำเวรห้องสภา');
-          const finedNicks = new Set((existingFines || []).map((f) => f.nickname).filter(Boolean));
+          const finedNicks = new Set((existingFines || []).map((f) => (f.nickname || '').trim()).filter(Boolean));
           const finedUserIds = new Set((existingFines || []).map((f) => String(f.user_id || '')).filter(Boolean));
-          const checkedNicks = new Set(todayCleanChecks.map((c) => c.nickname));
+          const checkedNicks = new Set(todayCleanChecks.map((c) => (c.nickname || '').trim()).filter(Boolean));
 
           for (const sched of todayScheds.filter((s) => s.type === 'clean_room')) {
             const cSwaps = todaySwaps.filter((s) => s.duty_type === 'clean_room');
-            const eff = (sched.data?.members || []).map((m) => resolveEffectiveSubstitute(m, cSwaps));
-            for (const nick of eff) {
-              const u = userByNick[nick];
-              if (!u || checkedNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
-              finedNicks.add(nick);
+            const baseMembers = (sched.data?.members || []).map((m) => String(m || '').trim()).filter((m) => m && m !== '–');
+            for (const origNick of baseMembers) {
+              const effNick = (resolveEffectiveSubstitute(origNick, cSwaps) || '').trim();
+              const u = userByNick[effNick];
+              if (!u || checkedNicks.has(effNick) || finedNicks.has(effNick) || finedUserIds.has(String(u.id))) continue;
+              finedNicks.add(effNick);
               finedUserIds.add(String(u.id));
               const amount = u.dept_id === 2 ? 40 : 20;
-              const note = `ไม่รายงานเวรห้องสภาภายในเวลา 18:00 น.${u.dept_id === 2 ? ' (สารวัตรฯ x2)' : ''}`;
+              const subTag = effNick !== origNick ? ` (รับเวรแทน ${origNick})` : '';
+              const note = `ไม่รายงานเวรห้องสภาภายในเวลา 18:00 น.${subTag}${u.dept_id === 2 ? ' (สารวัตรฯ x2)' : ''}`;
               const { error } = await supabase.from('discipline_fines').insert({
                 user_id: String(u.id),
                 user_name: u.name,
-                nickname: nick,
+                nickname: effNick,
                 violation: 'ไม่ทำเวรห้องสภา',
                 amount,
                 date: todayStr,
@@ -265,7 +275,7 @@ export default function Dashboard() {
               });
               if (!error) {
                 sendDiscordEmbedViaGAS(
-                  `🔴 [ปรับอัตโนมัติ] ${nick} ขาดรายงานเวรห้องสภา`,
+                  `🔴 [ปรับอัตโนมัติ] ${effNick} ขาดรายงานเวรห้องสภา`,
                   `โดนปรับ **${amount} บาท** — ${note} (${todayStr})`,
                   15158332,
                   [],

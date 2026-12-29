@@ -269,10 +269,56 @@ export default function DisciplinePage() {
     try {
       const { error } = await supabase.from('duty_swaps').insert({
         ...swapForm,
+        original_nickname: swapForm.original_nickname.trim(),
+        substitute_nickname: swapForm.substitute_nickname.trim(),
         created_by: user.nickname || user.name,
       });
       if (error) throw error;
-      setNotice({ tone: 'success', text: 'บันทึกรายการสลับเวรเรียบร้อยแล้ว' });
+
+      // If an auto-fine already fired for the original member on this date, transfer it to the new substitute (or clear it if the substitute already checked in on time)
+      const isGreetingSwap = swapForm.duty_type.startsWith('greeting_');
+      const isCleanSwap = swapForm.duty_type === 'clean_room';
+      if (isGreetingSwap || isCleanSwap) {
+        const violation = isGreetingSwap ? 'ไม่ปฏิบัติเวรไหว้' : 'ไม่ทำเวรห้องสภา';
+        const origNick = swapForm.original_nickname.trim();
+        const subNick = swapForm.substitute_nickname.trim();
+        const { data: origFines } = await supabase
+          .from('discipline_fines')
+          .select('id, note')
+          .eq('date', swapForm.date)
+          .eq('nickname', origNick)
+          .eq('violation', violation)
+          .eq('paid', false)
+          .eq('by', 'ระบบอัตโนมัติ');
+
+        if (origFines?.length) {
+          const checkTable = isGreetingSwap ? 'greeting_duty_checks' : 'clean_duty_checks';
+          const { data: subChecks } = await supabase
+            .from(checkTable)
+            .select('status')
+            .eq('date', swapForm.date)
+            .eq('nickname', subNick);
+          const subDoneOnTime = (subChecks || []).some((c) => (isGreetingSwap ? c.status !== 'late' : c.status === 'done'));
+          const subUser = members.find((u) => (u.nickname || '').trim() === subNick);
+
+          for (const f of origFines) {
+            if (subDoneOnTime || !subUser) {
+              await supabase.from('discipline_fines').delete().eq('id', f.id);
+            } else {
+              const nextAmount = isGreetingSwap ? 100 : (subUser.dept_id === 2 ? 40 : 20);
+              await supabase.from('discipline_fines').update({
+                user_id: String(subUser.id),
+                user_name: subUser.name,
+                nickname: subNick,
+                amount: nextAmount,
+                note: `${f.note || violation} (โอนค่าปรับให้ผู้รับเวรแทน ${origNick})`,
+              }).eq('id', f.id);
+            }
+          }
+        }
+      }
+
+      setNotice({ tone: 'success', text: 'บันทึกรายการสลับเวรเรียบร้อยแล้ว (ระบบจะคิดค่าปรับกับผู้รับเวรแทนหากไม่ปฏิบัติเวร)' });
       sendDiscordEmbedViaGAS(
         `🔄 สลับ/แทนเวร (${swapForm.date})`,
         `**${DUTY_LABELS[swapForm.duty_type] || swapForm.duty_type}**: ${swapForm.original_nickname} → **${swapForm.substitute_nickname}**`,
