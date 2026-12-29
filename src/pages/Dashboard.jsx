@@ -178,7 +178,7 @@ export default function Dashboard() {
         if (!allUsers?.length) return;
         const userByNick = Object.fromEntries(allUsers.filter((u) => u.nickname).map((u) => [u.nickname, u]));
 
-        // 1. Missing Greeting Duty after 07:10
+        // 1. Missing or Late Greeting Duty after 07:10 (fine 100 THB)
         if (settingsMap.greeting_duty_active !== false && settingsMap.greeting_duty_active !== 'false' && hhmm >= 711) {
           const { data: existingFines } = await supabase
             .from('discipline_fines')
@@ -187,7 +187,11 @@ export default function Dashboard() {
             .eq('violation', 'ไม่ปฏิบัติเวรไหว้');
           const finedNicks = new Set((existingFines || []).map((f) => f.nickname).filter(Boolean));
           const finedUserIds = new Set((existingFines || []).map((f) => String(f.user_id || '')).filter(Boolean));
-          const checkedNicks = new Set(todayGreetChecks.map((g) => g.nickname));
+          const onTimeNicks = new Set(
+            todayGreetChecks
+              .filter((g) => g.status !== 'late')
+              .map((g) => g.nickname),
+          );
 
           for (const sched of todayScheds.filter((s) => s.type === 'greeting')) {
             const d = sched.data || {};
@@ -196,11 +200,11 @@ export default function Dashboard() {
               const eff = (d[gate] || []).map((m) => resolveEffectiveSubstitute(m, gSwaps));
               for (const nick of eff) {
                 const u = userByNick[nick];
-                if (!u || checkedNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
+                if (!u || onTimeNicks.has(nick) || finedNicks.has(nick) || finedUserIds.has(String(u.id))) continue;
                 finedNicks.add(nick);
                 finedUserIds.add(String(u.id));
-                const amount = u.dept_id === 2 ? 40 : 20;
-                const note = `ไม่รายงานเวรยืนไหว้ (${GATE_LABELS[gate]}) ภายในเวลา 07:10 น.${u.dept_id === 2 ? ' (สารวัตรฯ x2)' : ''}`;
+                const amount = 100;
+                const note = `มาเวรยืนไหว้สายหลัง 07:10 น. หรือไม่รายงานเวร (${GATE_LABELS[gate]})`;
                 const { error } = await supabase.from('discipline_fines').insert({
                   user_id: String(u.id),
                   user_name: u.name,
@@ -214,7 +218,7 @@ export default function Dashboard() {
                 });
                 if (!error) {
                   sendDiscordEmbedViaGAS(
-                    `🔴 [ปรับอัตโนมัติ] ${nick} ขาดรายงานเวรยืนไหว้`,
+                    `🔴 [ปรับอัตโนมัติ] ${nick} เวรยืนไหว้หลัง 07:10 น.`,
                     `โดนปรับ **${amount} บาท** — ${note} (${todayStr})`,
                     15158332,
                     [],

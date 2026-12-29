@@ -27,7 +27,7 @@ const GATE_LABELS = { gate1: 'ประตูไหมไทย', gate2: 'ปร
 const VIOLATION_PRESETS = [
   { label: 'มาสาย (นาที)', defaultAmount: 10 },
   { label: 'ไม่เช็คชื่อเข้า รร.', defaultAmount: 30 },
-  { label: 'ไม่ปฏิบัติเวรไหว้', defaultAmount: 20 },
+  { label: 'ไม่ปฏิบัติเวรไหว้', defaultAmount: 100 },
   { label: 'ไม่ทำเวรห้องสภา', defaultAmount: 20 },
   { label: 'ไม่เข้าประชุม', defaultAmount: 30 },
   { label: 'อื่นๆ', defaultAmount: 20 },

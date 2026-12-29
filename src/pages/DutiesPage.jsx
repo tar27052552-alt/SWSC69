@@ -189,18 +189,25 @@ export default function DutiesPage() {
     setSubmitting(true);
     setNotice(null);
     try {
+      const nowBkk = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
+      const isLateGreeting = (nowBkk.getHours() * 100 + nowBkk.getMinutes()) >= 711;
       const uploaded = await uploadFileToDrive(dataUrl, `greeting_${todayStr}_${user.nickname}.jpg`, 'duties');
       const photoUrl = uploaded?.url || uploaded;
       const { error } = await supabase.from('greeting_duty_checks').insert({
         nickname: user.nickname,
         date: todayStr,
         gate: myGreetingGate,
-        status: 'done',
+        status: isLateGreeting ? 'late' : 'done',
         photo: photoUrl,
       });
       if (error) throw error;
       setShowGreetCam(false);
-      setNotice({ tone: 'success', text: `ส่งรายงานเวรยืนไหว้ (${GATE_LABELS[myGreetingGate]}) เรียบร้อยแล้ว!` });
+      setNotice({
+        tone: isLateGreeting ? 'warning' : 'success',
+        text: isLateGreeting
+          ? `ส่งรายงานเวรยืนไหว้ (${GATE_LABELS[myGreetingGate]}) หลังเวลา 07:10 น. — บันทึกสถานะสาย (ค่าปรับ 100 บาท)`
+          : `ส่งรายงานเวรยืนไหว้ (${GATE_LABELS[myGreetingGate]}) เรียบร้อยแล้ว!`,
+      });
       sendDiscordEmbedViaGAS(
         `🙏 รายงานเวรยืนไหว้ — ${user.nickname}`,
         `ประจำจุด **${GATE_LABELS[myGreetingGate]}** วันที่ ${todayStr}`,
