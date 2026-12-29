@@ -94,6 +94,11 @@ export default function RecruitmentAdminPage() {
   const [adminEditDraft, setAdminEditDraft] = useState(null);
   const [adminUploadingKey, setAdminUploadingKey] = useState('');
 
+  // Individual Revision + Email Modal state
+  const [revisionTarget, setRevisionTarget] = useState(null);
+  const [revisionReason, setRevisionReason] = useState('');
+  const [revisionDocs, setRevisionDocs] = useState({ grade: false, conduct: false, consent: false });
+
   // Official A4 Print state (reuses exact .docx template!)
   const [printApp, setPrintApp] = useState(null);
   const [printBusy, setPrintBusy] = useState('');
@@ -394,7 +399,13 @@ export default function RecruitmentAdminPage() {
         ...patch,
       });
       setMembers((prev) => prev.map((m) => (m.id === member.id ? res.member : m)));
-      setNotice({ type: 'success', text: `บันทึกผลการตรวจของ "${member.full_name || member.email}" แล้ว` });
+      const displayName = member.full_name ? `${member.prefix || ''}${member.full_name}` : member.email;
+      const mailNote = res.email_sent && res.email_to
+        ? ` และส่งอีเมลแจ้งไปที่ ${res.email_to} เรียบร้อยแล้ว`
+        : res.email_error
+          ? ` (ส่งอีเมลไม่สำเร็จ: ${res.email_error})`
+          : '';
+      setNotice({ type: 'success', text: `บันทึกผลการตรวจของ "${displayName}" แล้ว${mailNote}` });
       if (advanceNext) {
         navigateReview(1);
       }
@@ -404,6 +415,41 @@ export default function RecruitmentAdminPage() {
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openRevisionModal = (member, preselectDocKey = null, initialNote = '') => {
+    setRevisionTarget(member);
+    setRevisionReason(initialNote || member.review_note || '');
+    setRevisionDocs({
+      grade: preselectDocKey === 'grade' || member.doc_grade_status === 'revision_requested',
+      conduct: preselectDocKey === 'conduct' || member.doc_conduct_status === 'revision_requested',
+      consent: preselectDocKey === 'consent' || member.doc_consent_status === 'revision_requested',
+    });
+  };
+
+  const submitRevisionModal = async (e) => {
+    e.preventDefault();
+    if (!revisionTarget) return;
+    const cleanReason = revisionReason.trim();
+    if (!cleanReason) {
+      setNotice({ type: 'error', text: 'กรุณาระบุเหตุผลหรือรายละเอียดที่ต้องแก้ไขก่อนกดตีกลับ' });
+      return;
+    }
+    const patch = {
+      member_status: 'revision_requested',
+      review_note: cleanReason,
+    };
+    if (revisionDocs.grade) patch.doc_grade_status = 'revision_requested';
+    if (revisionDocs.conduct) patch.doc_conduct_status = 'revision_requested';
+    if (revisionDocs.consent) patch.doc_consent_status = 'revision_requested';
+
+    const ok = await handleReviewMember(revisionTarget, patch);
+    if (ok) {
+      if (activeReviewMember && activeReviewMember.id === revisionTarget.id) {
+        setReviewNoteDraft(cleanReason);
+      }
+      setRevisionTarget(null);
     }
   };
 
@@ -960,6 +1006,14 @@ export default function RecruitmentAdminPage() {
                                       </button>
                                       <button
                                         type="button"
+                                        className="rec-btn rec-btn-amber rec-btn-sm"
+                                        disabled={busy}
+                                        onClick={() => openRevisionModal(m)}
+                                      >
+                                        <AlertCircle size={13} /> ตีกลับ
+                                      </button>
+                                      <button
+                                        type="button"
                                         className="rec-btn rec-btn-outline rec-btn-sm"
                                         disabled={printBusy === m.id}
                                         onClick={() => handlePrintMember(m, selectedParty)}
@@ -1017,6 +1071,14 @@ export default function RecruitmentAdminPage() {
                                   onClick={() => openReviewModal(m, filteredSelectedMembers)}
                                 >
                                   <Eye size={14} /> ตรวจเอกสาร & ข้อ ๑๔
+                                </button>
+                                <button
+                                  type="button"
+                                  className="rec-btn rec-btn-amber"
+                                  disabled={busy}
+                                  onClick={() => openRevisionModal(m)}
+                                >
+                                  <AlertCircle size={14} /> ตีกลับ
                                 </button>
                                 <button
                                   type="button"
@@ -1598,7 +1660,7 @@ export default function RecruitmentAdminPage() {
                         type="button"
                         className="rec-btn rec-btn-amber rec-btn-sm"
                         disabled={busy}
-                        onClick={() => handleReviewMember(activeReviewMember, { [activeDoc.statusField]: 'revision_requested', member_status: 'revision_requested', review_note: reviewNoteDraft })}
+                        onClick={() => openRevisionModal(activeReviewMember, activeDoc.key, reviewNoteDraft)}
                       >
                         ! ขอแก้
                       </button>
@@ -1756,12 +1818,9 @@ export default function RecruitmentAdminPage() {
                         className="rec-btn rec-btn-amber rec-btn-sm"
                         style={{ flex: 1 }}
                         disabled={busy}
-                        onClick={() => handleReviewMember(activeReviewMember, {
-                          member_status: 'revision_requested',
-                          review_note: reviewNoteDraft,
-                        })}
+                        onClick={() => openRevisionModal(activeReviewMember, null, reviewNoteDraft)}
                       >
-                        <AlertCircle size={14} /> ขอแก้ไข (ปลดล็อก)
+                        <AlertCircle size={14} /> ขอแก้ไข (ปลดล็อก & ส่งเมล)
                       </button>
                     </div>
                   </div>
@@ -1814,6 +1873,135 @@ export default function RecruitmentAdminPage() {
           </div>
         );
       })()}
+
+      {/* ── INDIVIDUAL REVISION + EMAIL MODAL ── */}
+      {revisionTarget && (
+        <div
+          className="rec-modal-overlay"
+          style={{ zIndex: 10050 }}
+          onClick={() => !busy && setRevisionTarget(null)}
+        >
+          <div
+            className="rec-modal-card"
+            style={{ maxWidth: 540, width: '95%', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="rec-modal-head">
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 800, color: '#1e0a2e' }}>
+                  ตีกลับเพื่อแก้ไข & ส่งอีเมลแจ้งผู้สมัคร
+                </h3>
+                <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>
+                  ผู้รับ: <strong>{revisionTarget.full_name ? `${revisionTarget.prefix || ''}${revisionTarget.full_name}` : revisionTarget.email}</strong> ({revisionTarget.email})
+                </div>
+              </div>
+              <button
+                type="button"
+                className="rec-btn rec-btn-outline rec-btn-sm"
+                disabled={busy}
+                onClick={() => setRevisionTarget(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <form onSubmit={submitRevisionModal} style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4a1270', marginBottom: 8 }}>
+                  เลือกเอกสารที่ต้องแก้ไข (ถ้ามี — จะระบุในอีเมลให้อัตโนมัติ)
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {[
+                    { key: 'grade', label: 'ใบแสดงผลการเรียน (ปพ.6)' },
+                    { key: 'conduct', label: 'หลักฐานคุณลักษณะอันพึงประสงค์' },
+                    { key: 'consent', label: 'หนังสือ/คำยินยอมผู้ปกครอง' },
+                  ].map((item) => (
+                    <label
+                      key={item.key}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '7px 11px',
+                        borderRadius: 10,
+                        border: revisionDocs[item.key] ? '1.5px solid #d97706' : '1px solid #e2e8f0',
+                        background: revisionDocs[item.key] ? '#fffbeb' : '#ffffff',
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: revisionDocs[item.key] ? '#92400e' : '#334155',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={revisionDocs[item.key]}
+                        onChange={(e) => setRevisionDocs((p) => ({ ...p, [item.key]: e.target.checked }))}
+                      />
+                      {item.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4a1270', marginBottom: 6 }}>
+                  ข้อความด่วน (กดเพื่อเติมลงในรายละเอียด)
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {[
+                    'รูป ปพ.6 ไม่ชัด / ตัดขอบ กรุณาอัปโหลดใหม่',
+                    'กรุณาแนบหลักฐานคุณลักษณะอันพึงประสงค์ให้ครบถ้วน',
+                    'กรุณาเซ็นลายเซ็นนักเรียนและ/หรือผู้ปกครองใหม่ให้ชัดเจน',
+                    'ข้อมูลส่วนตัวหรือคำยินยอมผู้ปกครองไม่ครบถ้วน',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className="rec-btn rec-btn-outline rec-btn-sm"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() => setRevisionReason((prev) => (prev.trim() ? `${prev.trim()}\n- ${chip}` : chip))}
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#4a1270', marginBottom: 6 }}>
+                  รายละเอียดเหตุผลที่ตีกลับ (จะส่งเข้าอีเมลผู้สมัครทันที) <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  className="rec-input"
+                  placeholder="ระบุรายละเอียดที่ต้องการให้น้องแก้ไข เช่น รูป ปพ.6 เบลออ่านเกรดไม่ออก กรุณาถ่ายใหม่ให้เห็นชื่อ-สกุลและเกรดชัดเจน..."
+                  value={revisionReason}
+                  onChange={(e) => setRevisionReason(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 6, borderTop: '1px solid #f1eaf8' }}>
+                <button
+                  type="button"
+                  className="rec-btn rec-btn-outline"
+                  disabled={busy}
+                  onClick={() => setRevisionTarget(null)}
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="rec-btn rec-btn-amber"
+                  disabled={busy || !revisionReason.trim()}
+                >
+                  <AlertCircle size={15} /> {busy ? 'กำลังบันทึกและส่งอีเมล...' : 'ยืนยันตีกลับ & ส่งอีเมลแจ้งน้อง'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ── EXACT OFFICIAL A4 PRINT OVERLAY ── */}
       {printApp && (

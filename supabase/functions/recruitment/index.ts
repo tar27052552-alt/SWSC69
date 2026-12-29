@@ -69,11 +69,13 @@ function buildRecruitmentEmailHtml(opts: {
 </html>`;
 }
 
-async function sendRecruitmentEmail(params: { to: string; subject: string; htmlBody: string }): Promise<void> {
+async function sendRecruitmentEmail(params: { to: string; subject: string; htmlBody: string }): Promise<{ sent: boolean; error?: string }> {
   const mailerUrl = (Deno.env.get('RECRUITMENT_MAILER_URL') || '').trim();
   const mailerSecret = (Deno.env.get('RECRUITMENT_MAILER_SECRET') || '').trim();
   const to = String(params.to || '').trim();
-  if (!mailerUrl || !mailerSecret || !to || !to.includes('@')) return;
+  if (!mailerUrl || !mailerSecret || !to || !to.includes('@')) {
+    return { sent: false, error: 'ไม่ได้ตั้งค่าเมลหรือไม่มีอีเมลผู้รับ' };
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -90,10 +92,14 @@ async function sendRecruitmentEmail(params: { to: string; subject: string; htmlB
       }),
     });
     if (!res.ok) {
-      console.warn('Recruitment mailer HTTP error:', res.status, await res.text().catch(() => ''));
+      const errText = await res.text().catch(() => '');
+      console.warn('Recruitment mailer HTTP error:', res.status, errText);
+      return { sent: false, error: `HTTP ${res.status}` };
     }
+    return { sent: true };
   } catch (err) {
     console.warn('Recruitment mailer exception:', err);
+    return { sent: false, error: err instanceof Error ? err.message : 'network error' };
   } finally {
     clearTimeout(timer);
   }
@@ -833,10 +839,24 @@ Deno.serve(async (req) => {
           || patch.doc_conduct_status === 'revision_requested'
           || patch.doc_consent_status === 'revision_requested';
         const isApproved = patch.member_status === 'approved';
+        let emailResult: { sent: boolean; error?: string } = { sent: false };
         if (updated?.email && (isRevision || isApproved)) {
           const memberDisplayName = `${updated.prefix || ''}${updated.full_name || ''}`.trim() || updated.email;
           if (isRevision) {
-            await sendRecruitmentEmail({
+            const flaggedDocs: string[] = [];
+            if (patch.doc_grade_status === 'revision_requested' || updated.doc_grade_status === 'revision_requested') {
+              flaggedDocs.push('ใบแสดงผลการเรียน (ปพ.6)');
+            }
+            if (patch.doc_conduct_status === 'revision_requested' || updated.doc_conduct_status === 'revision_requested') {
+              flaggedDocs.push('หลักฐานคุณลักษณะอันพึงประสงค์');
+            }
+            if (patch.doc_consent_status === 'revision_requested' || updated.doc_consent_status === 'revision_requested') {
+              flaggedDocs.push('หนังสือ/คำยินยอมผู้ปกครอง');
+            }
+            const docsHtml = flaggedDocs.length > 0
+              ? `<p style="margin:10px 0 0;"><strong>รายการเอกสารที่ต้องแก้ไข:</strong></p><ul style="margin:6px 0 0;padding-left:20px;">${flaggedDocs.map((d) => `<li>${escapeEmailHtml(d)}</li>`).join('')}</ul>`
+              : '';
+            emailResult = await sendRecruitmentEmail({
               to: updated.email,
               subject: '[SWSC] แจ้งตีกลับเอกสารรับสมัครสภานักเรียนเพื่อแก้ไข',
               htmlBody: buildRecruitmentEmailHtml({
@@ -845,14 +865,14 @@ Deno.serve(async (req) => {
                 badgeColor: '#b91c1c',
                 title: 'คณะกรรมการสภานักเรียนขอให้แก้ไขข้อมูล/เอกสารใบสมัคร',
                 greeting: `เรียน ${memberDisplayName}`,
-                bodyHtml: `<p style="margin:0;">ใบสมัครของคุณถูกปลดล็อกเพื่อให้แก้ไขข้อมูลหรืออัปโหลดเอกสารเพิ่มเติมเรียบร้อยแล้ว กรุณาเข้าสู่ระบบเพื่อตรวจสอบหมายเหตุด้านล่าง แก้ไขให้ครบถ้วน และกดยืนยันส่งใบสมัครใหม่อีกครั้ง</p>`,
+                bodyHtml: `<p style="margin:0;">ใบสมัครของคุณถูกปลดล็อกเพื่อให้แก้ไขข้อมูลหรืออัปโหลดเอกสารเพิ่มเติมเรียบร้อยแล้ว กรุณาเข้าสู่ระบบเพื่อตรวจสอบรายละเอียดด้านล่าง แก้ไขให้ครบถ้วน และกดยืนยันส่งใบสมัครใหม่อีกครั้ง</p>${docsHtml}`,
                 noteText: String(updated.review_note || 'กรุณาตรวจสอบรายละเอียดเอกสารในระบบ'),
                 ctaLabel: 'เปิดระบบเพื่อแก้ไขใบสมัคร',
                 ctaUrl: APPLY_PORTAL_URL,
               }),
             });
           } else if (isApproved) {
-            await sendRecruitmentEmail({
+            emailResult = await sendRecruitmentEmail({
               to: updated.email,
               subject: '[SWSC] เอกสารใบสมัครสภานักเรียนของคุณผ่านการตรวจสอบแล้ว',
               htmlBody: buildRecruitmentEmailHtml({
@@ -868,7 +888,12 @@ Deno.serve(async (req) => {
             });
           }
         }
-        return jsonResponse({ member: updated });
+        return jsonResponse({
+          member: updated,
+          email_sent: emailResult.sent,
+          email_to: updated?.email || '',
+          email_error: emailResult.error || null,
+        });
       }
 
       if (action === 'admin_bulk_approve_members') {
