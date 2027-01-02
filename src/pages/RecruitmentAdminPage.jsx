@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, Award, Camera, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight,
   Clock, Download, ExternalLink, Eye, FileText, Pencil, Plus, Printer, RefreshCw,
@@ -6,7 +6,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageDepartment } from '../lib/councilPermissions';
+import { supabase } from '../supabaseClient';
 import { callRecruitment, uploadAdminRecruitmentFile } from '../apply/recruitmentApi';
+import { publishLocalRecruitmentSync, subscribeRecruitmentSync } from '../apply/recruitmentSync';
 import ApplicationFormPrint from '../apply/ApplicationFormPrint';
 import { LoadingOverlay, LoadingScreen } from '../apply/LoadingState';
 import { loadMemberAttachmentPages } from '../apply/docPageRenderer';
@@ -22,6 +24,7 @@ import {
   REQUIRED_DOCS,
   POSITIONS,
   getMemberCompleteness,
+  getReturnedDocKeys,
   hasOnlineGuardianConsent,
   validatePartySubmission,
 } from '../apply/recruitmentConfig';
@@ -47,6 +50,24 @@ function statusBadgeStyle(tone) {
     fontWeight: 700,
     whiteSpace: 'nowrap',
   };
+}
+
+function renderDocChip(m, doc) {
+  const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
+  const docSt = m[doc.statusField] || 'pending';
+  if (docSt === 'revision_requested') {
+    return (
+      <span key={doc.key} style={statusBadgeStyle('rose')} data-doc-status="revision_requested">
+        ↩ {doc.shortLabel} (ตีกลับแล้ว)
+      </span>
+    );
+  }
+  const tone = !hasFile ? 'rose' : docSt === 'approved' ? 'emerald' : 'slate';
+  return (
+    <span key={doc.key} style={statusBadgeStyle(tone)} data-doc-status={hasFile ? docSt : 'missing'}>
+      {!hasFile ? '✗' : docSt === 'approved' ? '✓' : '●'} {doc.shortLabel}
+    </span>
+  );
 }
 
 function toDatetimeLocal(iso) {
@@ -86,7 +107,9 @@ export default function RecruitmentAdminPage() {
   const [reviewCtx, setReviewCtx] = useState(null); // { memberId, partyId, listIds }
   const [reviewDocKey, setReviewDocKey] = useState('grade');
   const [reviewDocUrls, setReviewDocUrls] = useState({}); // { grade: url, conduct: url, consent: url }
-  const [reviewDocLoading, setReviewDocLoading] = useState(false);
+  const [reviewDocErrors, setReviewDocErrors] = useState({});
+  const [loadedDocSig, setLoadedDocSig] = useState('');
+  const [docRetryTick, setDocRetryTick] = useState(0);
   const [reviewPhoto, setReviewPhoto] = useState(null);
   const [reviewNoteDraft, setReviewNoteDraft] = useState('');
   const [clause14Draft, setClause14Draft] = useState({});
@@ -103,37 +126,86 @@ export default function RecruitmentAdminPage() {
   const [printApp, setPrintApp] = useState(null);
   const [printBusy, setPrintBusy] = useState('');
 
-  // Settings form
+  // Settings form & live sync state
   const [settingsForm, setSettingsForm] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('INITIAL');
 
-  const applyOverviewData = useCallback((data) => {
-    setSettings(data.settings);
-    setParties(data.parties || []);
-    setMembers(data.members || []);
-    setSettingsForm({
-      is_open: Boolean(data.settings?.is_open),
-      target_member_count: data.settings?.target_member_count ?? DEFAULT_TARGET_MEMBERS,
-      min_gpax: data.settings?.min_gpax ?? DEFAULT_MIN_GPAX,
-      max_per_special_room: data.settings?.max_per_special_room ?? '',
-      max_per_classroom: data.settings?.max_per_classroom ?? '',
-      open_at: toDatetimeLocal(data.settings?.open_at),
-      deadline_at: toDatetimeLocal(data.settings?.deadline_at),
-      publish_approved_parties: Boolean(data.settings?.publish_approved_parties),
-      consent_template_url: data.settings?.consent_template_url || '',
-      announcement_note: data.settings?.announcement_note || '',
-      timeline: Array.isArray(data.settings?.timeline) ? data.settings.timeline : [],
-    });
+  const settingsDirtyRef = useRef(false);
+  const partyNoteDirtyRef = useRef(false);
+  const reviewDirtyRef = useRef(false);
+  const selectedPartyIdRef = useRef(null);
+  const reviewCtxRef = useRef(null);
+
+  useEffect(() => {
+    selectedPartyIdRef.current = selectedPartyId;
+  }, [selectedPartyId]);
+
+  useEffect(() => {
+    reviewCtxRef.current = reviewCtx;
+  }, [reviewCtx]);
+
+  const applyOverviewData = useCallback((data, { silent = false } = {}) => {
+    const nextSettings = data.settings;
+    const nextParties = data.parties || [];
+    const nextMembers = data.members || [];
+
+    setSettings(nextSettings);
+    setParties(nextParties);
+    setMembers(nextMembers);
+
+    if (!silent || !settingsDirtyRef.current) {
+      settingsDirtyRef.current = false;
+      setSettingsForm({
+        is_open: Boolean(nextSettings?.is_open),
+        target_member_count: nextSettings?.target_member_count ?? DEFAULT_TARGET_MEMBERS,
+        min_gpax: nextSettings?.min_gpax ?? DEFAULT_MIN_GPAX,
+        max_per_special_room: nextSettings?.max_per_special_room ?? '',
+        max_per_classroom: nextSettings?.max_per_classroom ?? '',
+        open_at: toDatetimeLocal(nextSettings?.open_at),
+        deadline_at: toDatetimeLocal(nextSettings?.deadline_at),
+        publish_approved_parties: Boolean(nextSettings?.publish_approved_parties),
+        consent_template_url: nextSettings?.consent_template_url || '',
+        announcement_note: nextSettings?.announcement_note || '',
+        timeline: Array.isArray(nextSettings?.timeline) ? nextSettings.timeline : [],
+      });
+    }
+
+    const currentPartyId = selectedPartyIdRef.current;
+    if (currentPartyId && (!silent || !partyNoteDirtyRef.current)) {
+      const matchedParty = nextParties.find((p) => p.id === currentPartyId);
+      if (matchedParty) {
+        partyNoteDirtyRef.current = false;
+        setPartyReviewNote(matchedParty.review_note || '');
+        setPartyNumberInput(matchedParty.party_number ?? '');
+      }
+    }
+
+    const currentReviewCtx = reviewCtxRef.current;
+    if (currentReviewCtx?.memberId && (!silent || !reviewDirtyRef.current)) {
+      const matchedMember = nextMembers.find((m) => m.id === currentReviewCtx.memberId);
+      if (matchedMember) {
+        reviewDirtyRef.current = false;
+        setReviewNoteDraft(matchedMember.review_note || '');
+        setClause14Draft(
+          matchedMember.clause14_checks && typeof matchedMember.clause14_checks === 'object'
+            ? { ...matchedMember.clause14_checks }
+            : {},
+        );
+      }
+    }
   }, []);
 
-  const loadOverview = useCallback(async () => {
-    setLoading(true);
+  const loadOverview = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const data = await callRecruitment({ action: 'admin_overview' });
-      applyOverviewData(data);
+      applyOverviewData(data, { silent });
     } catch (err) {
-      setNotice({ type: 'error', text: err.message });
+      if (!silent) {
+        setNotice({ type: 'error', text: err.message });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [applyOverviewData]);
 
@@ -142,7 +214,7 @@ export default function RecruitmentAdminPage() {
     let active = true;
     callRecruitment({ action: 'admin_overview' })
       .then((data) => {
-        if (active) applyOverviewData(data);
+        if (active) applyOverviewData(data, { silent: false });
       })
       .catch((err) => {
         if (active) setNotice({ type: 'error', text: err.message });
@@ -152,6 +224,14 @@ export default function RecruitmentAdminPage() {
       });
     return () => { active = false; };
   }, [canManageRecruitment, applyOverviewData]);
+
+  useEffect(() => {
+    if (!canManageRecruitment) return undefined;
+    return subscribeRecruitmentSync(supabase, {
+      onSync: () => loadOverview({ silent: true }),
+      onStatusChange: setSyncStatus,
+    });
+  }, [canManageRecruitment, loadOverview]);
 
   const targetCount = Number(settings?.target_member_count || DEFAULT_TARGET_MEMBERS);
   const minGpax = Number(settings?.min_gpax ?? DEFAULT_MIN_GPAX);
@@ -205,6 +285,7 @@ export default function RecruitmentAdminPage() {
 
   const filteredSelectedMembers = useMemo(() => {
     if (memberFilter === 'all') return selectedMembers;
+    if (memberFilter === 'revision_requested') return selectedMembers.filter((m) => m.member_status === 'revision_requested');
     if (memberFilter === 'pending') return selectedMembers.filter((m) => m.member_status !== 'approved');
     if (memberFilter === 'approved') return selectedMembers.filter((m) => m.member_status === 'approved');
     if (memberFilter === 'incomplete') return selectedMembers.filter((m) => !getMemberCompleteness(m, minGpax).complete);
@@ -229,6 +310,7 @@ export default function RecruitmentAdminPage() {
   }, [members, appSearch, appRoom, appStatus, partyById]);
 
   const selectParty = (party) => {
+    partyNoteDirtyRef.current = false;
     setSelectedPartyId(party.id);
     setPartyReviewNote(party.review_note || '');
     setPartyNumberInput(party.party_number ?? '');
@@ -238,8 +320,10 @@ export default function RecruitmentAdminPage() {
   // Open All-in-One Member Review Modal
   const openReviewModal = useCallback((member, list = []) => {
     const listIds = list.length > 0 ? list.map((x) => x.id) : [member.id];
-    setReviewDocLoading(true);
+    reviewDirtyRef.current = false;
+    setLoadedDocSig('');
     setReviewDocUrls({});
+    setReviewDocErrors({});
     setReviewPhoto(null);
     setReviewCtx({ memberId: member.id, partyId: member.party_id, listIds });
     setReviewNoteDraft(member.review_note || '');
@@ -258,40 +342,78 @@ export default function RecruitmentAdminPage() {
     [activeReviewMember, partyById],
   );
 
-  // Auto-load 3 signed doc URLs & 1.5" student photo when Review Modal switches member
+  const reviewMemberId = activeReviewMember?.id || null;
+  const reviewStudentId = activeReviewMember?.student_id || '';
+  const reviewClassroom = activeReviewMember?.classroom || '';
+  const reviewGradePath = activeReviewMember?.doc_grade_path || '';
+  const reviewConductPath = activeReviewMember?.doc_conduct_path || '';
+  const reviewConsentPath = activeReviewMember?.doc_consent_path || '';
+  const reviewPhotoPath = activeReviewMember?.photo_path || '';
+
+  const docSignature = reviewMemberId
+    ? `${reviewMemberId}|${reviewGradePath}|${reviewConductPath}|${reviewConsentPath}|${reviewPhotoPath}|${docRetryTick}`
+    : '';
+  const reviewDocLoading = Boolean(reviewMemberId) && loadedDocSig !== docSignature;
+
+  // Auto-load 3 signed doc URLs & 1.5" student photo only when member or file paths change
   useEffect(() => {
-    if (!activeReviewMember) return undefined;
+    if (!reviewMemberId) return undefined;
     let alive = true;
+    const targetSig = `${reviewMemberId}|${reviewGradePath}|${reviewConductPath}|${reviewConsentPath}|${reviewPhotoPath}|${docRetryTick}`;
+    const pathMap = {
+      grade: reviewGradePath,
+      conduct: reviewConductPath,
+      consent: reviewConsentPath,
+    };
 
     const fetchDocs = Promise.all(
       REQUIRED_DOCS.map(async (doc) => {
-        const path = activeReviewMember[doc.field];
-        if (!path) return [doc.key, null];
+        const path = pathMap[doc.key];
+        if (!path) return [doc.key, null, null];
         try {
           const res = await callRecruitment({ action: 'admin_get_doc_url', path });
-          return [doc.key, res.signedUrl || null];
-        } catch {
-          return [doc.key, null];
+          if (!res?.signedUrl) {
+            return [doc.key, null, 'ไม่สามารถสร้างลิงก์พรีวิวเอกสารได้'];
+          }
+          return [doc.key, res.signedUrl, null];
+        } catch (err) {
+          return [doc.key, null, err?.message || 'โหลดพรีวิวเอกสารไม่สำเร็จ'];
         }
       }),
     );
 
     const fetchPhoto = callRecruitment({
       action: 'admin_get_student_photo',
-      student_id: activeReviewMember.student_id,
-      classroom: activeReviewMember.classroom,
-      photo_path: activeReviewMember.photo_path || null,
+      student_id: reviewStudentId,
+      classroom: reviewClassroom,
+      photo_path: reviewPhotoPath || null,
     }).catch(() => ({ found: false }));
 
     Promise.all([fetchDocs, fetchPhoto]).then(([docEntries, photo]) => {
       if (!alive) return;
-      setReviewDocUrls(Object.fromEntries(docEntries));
+      const nextUrls = {};
+      const nextErrors = {};
+      for (const [key, url, errMsg] of docEntries) {
+        nextUrls[key] = url;
+        if (errMsg) nextErrors[key] = errMsg;
+      }
+      setReviewDocUrls(nextUrls);
+      setReviewDocErrors(nextErrors);
       setReviewPhoto(photo);
-      setReviewDocLoading(false);
+      setLoadedDocSig(targetSig);
     });
 
     return () => { alive = false; };
-  }, [activeReviewMember]);
+  }, [
+    reviewMemberId,
+    reviewStudentId,
+    reviewClassroom,
+    reviewGradePath,
+    reviewConductPath,
+    reviewConsentPath,
+    reviewPhotoPath,
+    docRetryTick,
+  ]);
 
   const navigateReview = (delta) => {
     if (!reviewCtx) return;
@@ -301,8 +423,10 @@ export default function RecruitmentAdminPage() {
     const nextId = reviewCtx.listIds[nextIdx];
     const nextMember = members.find((m) => m.id === nextId);
     if (!nextMember) return;
-    setReviewDocLoading(true);
+    reviewDirtyRef.current = false;
+    setLoadedDocSig('');
     setReviewDocUrls({});
+    setReviewDocErrors({});
     setReviewPhoto(null);
     setReviewCtx({ ...reviewCtx, memberId: nextId, partyId: nextMember.party_id });
     setReviewNoteDraft(nextMember.review_note || '');
@@ -345,6 +469,12 @@ export default function RecruitmentAdminPage() {
         gpax: adminEditDraft.gpax === '' ? null : Number(adminEditDraft.gpax),
       });
       setMembers((prev) => prev.map((m) => (m.id === activeReviewMember.id ? res.member : m)));
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'admin_update_member',
+        partyId: activeReviewMember.party_id,
+        memberId: activeReviewMember.id,
+      });
       setAdminEditOpen(false);
       setNotice({ type: 'success', text: `อัปเดตข้อมูลของ "${activeReviewMember.full_name || activeReviewMember.email}" เรียบร้อยแล้ว` });
     } catch (err) {
@@ -371,7 +501,14 @@ export default function RecruitmentAdminPage() {
         setReviewPhoto(res.photo);
       } else if (res?.signedUrl) {
         setReviewDocUrls((prev) => ({ ...prev, [docType]: res.signedUrl }));
+        setReviewDocErrors((prev) => ({ ...prev, [docType]: null }));
       }
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'admin_attach_member_file',
+        partyId: activeReviewMember.party_id,
+        memberId: activeReviewMember.id,
+      });
       const label = docType === 'photo'
         ? 'รูปถ่ายชุดนักเรียน 1.5 นิ้ว'
         : REQUIRED_DOCS.find((d) => d.key === docType)?.shortLabel || 'เอกสาร';
@@ -399,13 +536,28 @@ export default function RecruitmentAdminPage() {
         ...patch,
       });
       setMembers((prev) => prev.map((m) => (m.id === member.id ? res.member : m)));
+      if (res.party) {
+        setParties((prev) => prev.map((p) => (p.id === res.party.id ? res.party : p)));
+      }
+      reviewDirtyRef.current = false;
+      publishLocalRecruitmentSync({
+        scope: res.party ? 'all' : 'member',
+        action: 'admin_review_member',
+        partyId: member.party_id,
+        memberId: member.id,
+      });
       const displayName = member.full_name ? `${member.prefix || ''}${member.full_name}` : member.email;
-      const mailNote = res.email_sent && res.email_to
-        ? ` และส่งอีเมลแจ้งไปที่ ${res.email_to} เรียบร้อยแล้ว`
-        : res.email_error
-          ? ` (ส่งอีเมลไม่สำเร็จ: ${res.email_error})`
+      if (res.email_error) {
+        setNotice({
+          type: 'warning',
+          text: `บันทึกผลการตรวจของ "${displayName}" แล้ว แต่ส่งอีเมลไม่สำเร็จ (${res.email_error})`,
+        });
+      } else {
+        const mailNote = res.email_sent && res.email_to
+          ? ` และส่งอีเมลแจ้งไปที่ ${res.email_to} เรียบร้อยแล้ว`
           : '';
-      setNotice({ type: 'success', text: `บันทึกผลการตรวจของ "${displayName}" แล้ว${mailNote}` });
+        setNotice({ type: 'success', text: `บันทึกผลการตรวจของ "${displayName}" แล้ว${mailNote}` });
+      }
       if (advanceNext) {
         navigateReview(1);
       }
@@ -415,6 +567,44 @@ export default function RecruitmentAdminPage() {
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleSaveReviewModal = async ({ advanceNext = false, closeOnSuccess = false } = {}) => {
+    if (!activeReviewMember) return;
+    if (
+      clause14Draft.overall === 'fail'
+      && (activeReviewMember.member_status !== 'revision_requested' || !reviewNoteDraft.trim())
+    ) {
+      openRevisionModal(activeReviewMember, null, reviewNoteDraft);
+      return;
+    }
+    const patch = {
+      clause14_checks: clause14Draft,
+      member_status: clause14Draft.overall === 'pass'
+        ? 'approved'
+        : clause14Draft.overall === 'fail'
+          ? 'revision_requested'
+          : activeReviewMember.member_status,
+      review_note: reviewNoteDraft,
+    };
+    if (clause14Draft.overall === 'pass') {
+      if (activeReviewMember.doc_grade_path) patch.doc_grade_status = 'approved';
+      if (activeReviewMember.doc_conduct_path) patch.doc_conduct_status = 'approved';
+      if (activeReviewMember.doc_consent_path || hasOnlineGuardianConsent(activeReviewMember)) {
+        patch.doc_consent_status = 'approved';
+      }
+      if (
+        activeReviewMember.member_status === 'revision_requested'
+        && reviewNoteDraft === (activeReviewMember.review_note || '')
+      ) {
+        patch.review_note = '';
+        setReviewNoteDraft('');
+      }
+    }
+    const ok = await handleReviewMember(activeReviewMember, patch, { advanceNext });
+    if (ok && closeOnSuccess) {
+      setReviewCtx(null);
     }
   };
 
@@ -440,16 +630,41 @@ export default function RecruitmentAdminPage() {
       member_status: 'revision_requested',
       review_note: cleanReason,
     };
-    if (revisionDocs.grade) patch.doc_grade_status = 'revision_requested';
-    if (revisionDocs.conduct) patch.doc_conduct_status = 'revision_requested';
-    if (revisionDocs.consent) patch.doc_consent_status = 'revision_requested';
+    for (const doc of REQUIRED_DOCS) {
+      if (revisionDocs[doc.key]) {
+        patch[doc.statusField] = 'revision_requested';
+      } else if (revisionTarget[doc.statusField] === 'revision_requested') {
+        patch[doc.statusField] = 'pending';
+      }
+    }
+    if (activeReviewMember && activeReviewMember.id === revisionTarget.id) {
+      patch.clause14_checks = clause14Draft;
+    }
+
+    const prevMembers = members;
+    const prevParties = parties;
+    const optimisticMember = {
+      ...revisionTarget,
+      ...patch,
+      member_submitted_at: null,
+    };
+    setMembers((prev) => prev.map((m) => (m.id === revisionTarget.id ? optimisticMember : m)));
+    setParties((prev) => prev.map((p) => (
+      p.id === revisionTarget.party_id && (p.status === 'submitted' || p.status === 'approved')
+        ? { ...p, status: 'revision_requested' }
+        : p
+    )));
 
     const ok = await handleReviewMember(revisionTarget, patch);
     if (ok) {
       if (activeReviewMember && activeReviewMember.id === revisionTarget.id) {
         setReviewNoteDraft(cleanReason);
+        reviewDirtyRef.current = false;
       }
       setRevisionTarget(null);
+    } else {
+      setMembers(prevMembers);
+      setParties(prevParties);
     }
   };
 
@@ -464,7 +679,22 @@ export default function RecruitmentAdminPage() {
       const res = await callRecruitment({ action: 'admin_bulk_approve_members', partyId: selectedParty.id });
       const updatedMap = Object.fromEntries((res.members || []).map((m) => [m.id, m]));
       setMembers((prev) => prev.map((m) => updatedMap[m.id] || m));
-      setNotice({ type: 'success', text: `อนุมัติเอกสารผ่านครบทั้ง ${selectedMembers.length} คนในพรรค "${selectedParty.party_name}" แล้ว` });
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'admin_bulk_approve_members',
+        partyId: selectedParty.id,
+        memberId: null,
+      });
+      const emailFailed = Number(res.email_summary?.failed || 0);
+      const emailAttempted = Number(res.email_summary?.attempted || 0);
+      if (emailFailed > 0) {
+        setNotice({
+          type: 'warning',
+          text: `อนุมัติเอกสารผ่านครบทั้ง ${selectedMembers.length} คนในพรรค "${selectedParty.party_name}" แล้ว แต่ส่งอีเมลแจ้งไม่สำเร็จ ${emailFailed}/${emailAttempted} รายการ`,
+        });
+      } else {
+        setNotice({ type: 'success', text: `อนุมัติเอกสารผ่านครบทั้ง ${selectedMembers.length} คนในพรรค "${selectedParty.party_name}" แล้ว` });
+      }
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
     } finally {
@@ -485,7 +715,24 @@ export default function RecruitmentAdminPage() {
         party_number: partyNumberInput === '' ? null : Number(partyNumberInput),
       });
       setParties((prev) => prev.map((p) => (p.id === selectedParty.id ? res.party : p)));
-      setNotice({ type: 'success', text: `อัปเดตสถานะพรรค "${selectedParty.party_name}" เป็น "${PARTY_STATUS_META[status]?.label || status}" แล้ว` });
+      partyNoteDirtyRef.current = false;
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'admin_review_party',
+        partyId: selectedParty.id,
+        memberId: null,
+      });
+      const statusLabel = PARTY_STATUS_META[status]?.label || status;
+      const emailFailed = Number(res.email_summary?.failed || 0);
+      const emailAttempted = Number(res.email_summary?.attempted || 0);
+      if (emailFailed > 0) {
+        setNotice({
+          type: 'warning',
+          text: `อัปเดตสถานะพรรค "${selectedParty.party_name}" เป็น "${statusLabel}" แล้ว แต่ส่งอีเมลแจ้งไม่สำเร็จ ${emailFailed}/${emailAttempted} รายการ`,
+        });
+      } else {
+        setNotice({ type: 'success', text: `อัปเดตสถานะพรรค "${selectedParty.party_name}" เป็น "${statusLabel}" แล้ว` });
+      }
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
     } finally {
@@ -505,6 +752,12 @@ export default function RecruitmentAdminPage() {
       setParties((prev) => prev.filter((p) => p.id !== party.id));
       setMembers((prev) => prev.filter((m) => m.party_id !== party.id));
       if (selectedPartyId === party.id) setSelectedPartyId(null);
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'admin_delete_party',
+        partyId: party.id,
+        memberId: null,
+      });
       setNotice({ type: 'info', text: `ลบพรรค "${party.party_name}" ออกจากระบบเรียบร้อยแล้ว` });
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
@@ -630,12 +883,24 @@ export default function RecruitmentAdminPage() {
         deadline_at: settingsForm.deadline_at ? new Date(settingsForm.deadline_at).toISOString() : null,
       });
       setSettings(res.settings);
+      settingsDirtyRef.current = false;
+      publishLocalRecruitmentSync({
+        scope: 'settings',
+        action: 'admin_update_settings',
+        partyId: null,
+        memberId: null,
+      });
       setNotice({ type: 'success', text: 'บันทึกการตั้งค่าระบบรับสมัครเรียบร้อยแล้ว' });
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
     } finally {
       setBusy(false);
     }
+  };
+
+  const updateSettingsForm = (updater) => {
+    settingsDirtyRef.current = true;
+    setSettingsForm(updater);
   };
 
   if (!canManageRecruitment) {
@@ -657,7 +922,15 @@ export default function RecruitmentAdminPage() {
           <p>คณะกรรมการสภานักเรียน • ตรวจเอกสาร 3 รายการ • อนุมัติรับรองพรรค • พิมพ์ใบสมัคร</p>
         </div>
         <div className="rec-header-actions">
-          <button type="button" className="rec-btn rec-btn-outline" onClick={loadOverview} disabled={loading || busy}>
+          <span
+            className={`rec-sync-pill ${syncStatus === 'SUBSCRIBED' ? 'is-live' : ''}`}
+            data-testid="admin-sync-status"
+            title={`สถานะการซิงก์แบบเรียลไทม์: ${syncStatus}`}
+          >
+            <span className="rec-sync-dot" aria-hidden="true" />
+            {syncStatus === 'SUBSCRIBED' ? 'ซิงก์สดพร้อมใช้งาน' : 'ซิงก์ข้อมูลล่าสุด'}
+          </span>
+          <button type="button" className="rec-btn rec-btn-outline" onClick={() => loadOverview({ silent: false })} disabled={loading || busy}>
             <RefreshCw size={14} /> รีเฟรชข้อมูล
           </button>
           <button type="button" className="rec-btn rec-btn-gold" onClick={() => exportCsv(parties)} disabled={parties.length === 0}>
@@ -725,7 +998,7 @@ export default function RecruitmentAdminPage() {
         <LoadingScreen
           title="กำลังโหลดข้อมูลระบบรับสมัคร..."
           subtitle="กำลังดึงรายชื่อพรรค สมาชิก และสถานะการตรวจสอบจากฐานข้อมูล"
-          onRetry={loadOverview}
+          onRetry={() => loadOverview({ silent: false })}
         />
       ) : (
         <>
@@ -889,7 +1162,10 @@ export default function RecruitmentAdminPage() {
                               style={{ width: 88 }}
                               placeholder="เบอร์"
                               value={partyNumberInput}
-                              onChange={(e) => setPartyNumberInput(e.target.value)}
+                              onChange={(e) => {
+                                partyNoteDirtyRef.current = true;
+                                setPartyNumberInput(e.target.value);
+                              }}
                             />
                           </div>
                           <input
@@ -897,7 +1173,10 @@ export default function RecruitmentAdminPage() {
                             style={{ flex: 1, minWidth: 220 }}
                             placeholder="หมายเหตุถึงพรรค (เช่น แจ้งให้แก้ไขเอกสารของสมาชิกคนใด)..."
                             value={partyReviewNote}
-                            onChange={(e) => setPartyReviewNote(e.target.value)}
+                            onChange={(e) => {
+                              partyNoteDirtyRef.current = true;
+                              setPartyReviewNote(e.target.value);
+                            }}
                           />
                         </div>
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -931,6 +1210,7 @@ export default function RecruitmentAdminPage() {
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                           <select className="rec-input" style={{ padding: '6px 10px', fontSize: 12.5 }} value={memberFilter} onChange={(e) => setMemberFilter(e.target.value)}>
                             <option value="all">แสดงทุกคน ({selectedMembers.length})</option>
+                            <option value="revision_requested">ตีกลับแล้ว ({selectedMembers.filter((m) => m.member_status === 'revision_requested').length})</option>
                             <option value="pending">ยังไม่ผ่านตรวจ ({selectedMembers.filter((m) => m.member_status !== 'approved').length})</option>
                             <option value="approved">ตรวจผ่านแล้ว ({selectedMembers.filter((m) => m.member_status === 'approved').length})</option>
                             <option value="incomplete">ข้อมูล/เอกสารไม่ครบ ({selectedMembers.filter((m) => !getMemberCompleteness(m, minGpax).complete).length})</option>
@@ -962,8 +1242,9 @@ export default function RecruitmentAdminPage() {
                           <tbody>
                             {filteredSelectedMembers.map((m, idx) => {
                               const stMeta = MEMBER_STATUS_META[m.member_status] || { label: m.member_status, tone: 'slate' };
+                              const isReturned = m.member_status === 'revision_requested';
                               return (
-                                <tr key={m.id}>
+                                <tr key={m.id} className={isReturned ? 'rec-row-returned' : undefined}>
                                   <td><strong>{idx + 1}</strong></td>
                                   <td>
                                     <div style={{ fontWeight: 700, color: '#1e0a2e' }}>
@@ -982,19 +1263,10 @@ export default function RecruitmentAdminPage() {
                                   <td>{m.position_label}</td>
                                   <td>
                                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                                      {REQUIRED_DOCS.map((doc) => {
-                                        const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
-                                        const docSt = m[doc.statusField] || 'pending';
-                                        const tone = !hasFile ? 'rose' : docSt === 'approved' ? 'emerald' : docSt === 'revision_requested' ? 'amber' : 'slate';
-                                        return (
-                                          <span key={doc.key} style={statusBadgeStyle(tone)}>
-                                            {!hasFile ? '✗' : docSt === 'approved' ? '✓' : '●'} {doc.shortLabel}
-                                          </span>
-                                        );
-                                      })}
+                                      {REQUIRED_DOCS.map((doc) => renderDocChip(m, doc))}
                                     </div>
                                   </td>
-                                  <td><span style={statusBadgeStyle(stMeta.tone)}>{stMeta.label}</span></td>
+                                  <td><span style={statusBadgeStyle(stMeta.tone)} data-status={m.member_status}>{stMeta.label}</span></td>
                                   <td>
                                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                       <button
@@ -1006,11 +1278,11 @@ export default function RecruitmentAdminPage() {
                                       </button>
                                       <button
                                         type="button"
-                                        className="rec-btn rec-btn-amber rec-btn-sm"
+                                        className={`rec-btn rec-btn-sm ${isReturned ? 'rec-btn-danger' : 'rec-btn-amber'}`}
                                         disabled={busy}
                                         onClick={() => openRevisionModal(m)}
                                       >
-                                        <AlertCircle size={13} /> ตีกลับ
+                                        <AlertCircle size={13} /> {isReturned ? 'ตีกลับซ้ำ' : 'ตีกลับ'}
                                       </button>
                                       <button
                                         type="button"
@@ -1033,8 +1305,9 @@ export default function RecruitmentAdminPage() {
                       <div className="rec-mobile-cards">
                         {filteredSelectedMembers.map((m, idx) => {
                           const stMeta = MEMBER_STATUS_META[m.member_status] || { label: m.member_status, tone: 'slate' };
+                          const isReturned = m.member_status === 'revision_requested';
                           return (
-                            <div key={m.id} className="rec-mobile-card">
+                            <div key={m.id} className={`rec-mobile-card ${isReturned ? 'rec-row-returned' : ''}`}>
                               <div className="rec-mobile-card-head">
                                 <div>
                                   <div style={{ fontWeight: 800, color: '#1e0a2e', fontSize: 14.5 }}>
@@ -1048,20 +1321,14 @@ export default function RecruitmentAdminPage() {
                                     </strong>
                                   </div>
                                   <div style={{ fontSize: 12.5, color: '#4a1270', fontWeight: 600, marginTop: 2 }}>{m.position_label}</div>
+                                  {m.review_note && (
+                                    <div style={{ fontSize: 12, color: '#be123c', marginTop: 4 }}>หมายเหตุ: {m.review_note}</div>
+                                  )}
                                 </div>
-                                <span style={statusBadgeStyle(stMeta.tone)}>{stMeta.label}</span>
+                                <span style={statusBadgeStyle(stMeta.tone)} data-status={m.member_status}>{stMeta.label}</span>
                               </div>
                               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                                {REQUIRED_DOCS.map((doc) => {
-                                  const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
-                                  const docSt = m[doc.statusField] || 'pending';
-                                  const tone = !hasFile ? 'rose' : docSt === 'approved' ? 'emerald' : docSt === 'revision_requested' ? 'amber' : 'slate';
-                                  return (
-                                    <span key={doc.key} style={statusBadgeStyle(tone)}>
-                                      {!hasFile ? '✗' : docSt === 'approved' ? '✓' : '●'} {doc.shortLabel}
-                                    </span>
-                                  );
-                                })}
+                                {REQUIRED_DOCS.map((doc) => renderDocChip(m, doc))}
                               </div>
                               <div className="rec-mobile-card-actions">
                                 <button
@@ -1074,11 +1341,11 @@ export default function RecruitmentAdminPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="rec-btn rec-btn-amber"
+                                  className={`rec-btn ${isReturned ? 'rec-btn-danger' : 'rec-btn-amber'}`}
                                   disabled={busy}
                                   onClick={() => openRevisionModal(m)}
                                 >
-                                  <AlertCircle size={14} /> ตีกลับ
+                                  <AlertCircle size={14} /> {isReturned ? 'ตีกลับซ้ำ' : 'ตีกลับ'}
                                 </button>
                                 <button
                                   type="button"
@@ -1148,11 +1415,13 @@ export default function RecruitmentAdminPage() {
                     ) : filteredApplicants.map((m) => {
                       const party = partyById[m.party_id];
                       const stMeta = MEMBER_STATUS_META[m.member_status] || { label: m.member_status, tone: 'slate' };
+                      const isReturned = m.member_status === 'revision_requested';
                       return (
-                        <tr key={m.id}>
+                        <tr key={m.id} className={isReturned ? 'rec-row-returned' : undefined}>
                           <td>
                             <div style={{ fontWeight: 700, color: '#1e0a2e' }}>{m.full_name ? `${m.prefix}${m.full_name}` : m.email}</div>
                             <div style={{ fontSize: 11.5, color: '#64748b' }}>{m.student_id || '-'} • {m.email}</div>
+                            {m.review_note && <div style={{ fontSize: 11.5, color: '#be123c', marginTop: 2 }}>หมายเหตุ: {m.review_note}</div>}
                           </td>
                           <td>
                             <div>{m.classroom || '-'}</div>
@@ -1164,17 +1433,10 @@ export default function RecruitmentAdminPage() {
                           <td>{m.position_label}</td>
                           <td>
                             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                              {REQUIRED_DOCS.map((doc) => {
-                                const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
-                                return (
-                                  <span key={doc.key} style={statusBadgeStyle(hasFile ? 'emerald' : 'rose')}>
-                                    {hasFile ? '✓' : '✗'} {doc.shortLabel}
-                                  </span>
-                                );
-                              })}
+                              {REQUIRED_DOCS.map((doc) => renderDocChip(m, doc))}
                             </div>
                           </td>
-                          <td><span style={statusBadgeStyle(stMeta.tone)}>{stMeta.label}</span></td>
+                          <td><span style={statusBadgeStyle(stMeta.tone)} data-status={m.member_status}>{stMeta.label}</span></td>
                           <td>
                             <div style={{ display: 'flex', gap: 6 }}>
                               <button
@@ -1209,8 +1471,9 @@ export default function RecruitmentAdminPage() {
                 ) : filteredApplicants.map((m) => {
                   const party = partyById[m.party_id];
                   const stMeta = MEMBER_STATUS_META[m.member_status] || { label: m.member_status, tone: 'slate' };
+                  const isReturned = m.member_status === 'revision_requested';
                   return (
-                    <div key={m.id} className="rec-mobile-card">
+                    <div key={m.id} className={`rec-mobile-card ${isReturned ? 'rec-row-returned' : ''}`}>
                       <div className="rec-mobile-card-head">
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, color: '#1e0a2e', fontSize: 14.5 }}>
@@ -1225,18 +1488,14 @@ export default function RecruitmentAdminPage() {
                           <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
                             <strong>{party?.party_name || '-'}</strong> • {m.position_label}
                           </div>
+                          {m.review_note && (
+                            <div style={{ fontSize: 12, color: '#be123c', marginTop: 4 }}>หมายเหตุ: {m.review_note}</div>
+                          )}
                         </div>
-                        <span style={statusBadgeStyle(stMeta.tone)}>{stMeta.label}</span>
+                        <span style={statusBadgeStyle(stMeta.tone)} data-status={m.member_status}>{stMeta.label}</span>
                       </div>
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {REQUIRED_DOCS.map((doc) => {
-                          const hasFile = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
-                          return (
-                            <span key={doc.key} style={statusBadgeStyle(hasFile ? 'emerald' : 'rose')}>
-                              {hasFile ? '✓' : '✗'} {doc.shortLabel}
-                            </span>
-                          );
-                        })}
+                        {REQUIRED_DOCS.map((doc) => renderDocChip(m, doc))}
                       </div>
                       <div className="rec-mobile-card-actions">
                         <button
@@ -1272,40 +1531,40 @@ export default function RecruitmentAdminPage() {
                 <h3 style={{ margin: '0 0 14px', fontSize: 16.5, color: '#1e0a2e' }}>การเปิด-ปิดระบบและเกณฑ์การรับสมัคร ปีการศึกษา {ACADEMIC_YEAR}</h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, border: '1.5px solid #e9dff2', background: '#faf5ff', cursor: 'pointer', fontWeight: 700 }}>
-                    <input type="checkbox" checked={settingsForm.is_open} onChange={(e) => setSettingsForm({ ...settingsForm, is_open: e.target.checked })} />
+                    <input type="checkbox" checked={settingsForm.is_open} onChange={(e) => updateSettingsForm({ ...settingsForm, is_open: e.target.checked })} />
                     เปิดรับสมัครออนไลน์
                   </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, border: '1.5px solid #e9dff2', background: '#faf5ff', cursor: 'pointer', fontWeight: 700 }}>
-                    <input type="checkbox" checked={settingsForm.publish_approved_parties} onChange={(e) => setSettingsForm({ ...settingsForm, publish_approved_parties: e.target.checked })} />
+                    <input type="checkbox" checked={settingsForm.publish_approved_parties} onChange={(e) => updateSettingsForm({ ...settingsForm, publish_approved_parties: e.target.checked })} />
                     ประกาศรายชื่อพรรคที่ผ่านรับรองหน้าเว็บ
                   </label>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>จำนวนสมาชิกต่อพรรค (คน)</label>
-                    <input type="number" min="1" max="50" className="rec-input" style={{ width: '100%' }} value={settingsForm.target_member_count} onChange={(e) => setSettingsForm({ ...settingsForm, target_member_count: e.target.value })} />
+                    <input type="number" min="1" max="50" className="rec-input" style={{ width: '100%' }} value={settingsForm.target_member_count} onChange={(e) => updateSettingsForm({ ...settingsForm, target_member_count: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>GPAX ขั้นต่ำ</label>
-                    <input type="number" step="0.01" min="0" max="4" className="rec-input" style={{ width: '100%' }} value={settingsForm.min_gpax} onChange={(e) => setSettingsForm({ ...settingsForm, min_gpax: e.target.value })} />
+                    <input type="number" step="0.01" min="0" max="4" className="rec-input" style={{ width: '100%' }} value={settingsForm.min_gpax} onChange={(e) => updateSettingsForm({ ...settingsForm, min_gpax: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>โควต้าสูงสุดต่อห้อง (เว้นว่าง = ไม่จำกัด)</label>
-                    <input type="number" min="1" className="rec-input" style={{ width: '100%' }} value={settingsForm.max_per_classroom} onChange={(e) => setSettingsForm({ ...settingsForm, max_per_classroom: e.target.value })} />
+                    <input type="number" min="1" className="rec-input" style={{ width: '100%' }} value={settingsForm.max_per_classroom} onChange={(e) => updateSettingsForm({ ...settingsForm, max_per_classroom: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>โควต้าห้องเรียนพิเศษ/ชมรม (เว้นว่าง = ไม่จำกัด)</label>
-                    <input type="number" min="1" className="rec-input" style={{ width: '100%' }} value={settingsForm.max_per_special_room} onChange={(e) => setSettingsForm({ ...settingsForm, max_per_special_room: e.target.value })} />
+                    <input type="number" min="1" className="rec-input" style={{ width: '100%' }} value={settingsForm.max_per_special_room} onChange={(e) => updateSettingsForm({ ...settingsForm, max_per_special_room: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>วัน-เวลาเปิดรับสมัคร</label>
-                    <input type="datetime-local" className="rec-input" style={{ width: '100%' }} value={settingsForm.open_at} onChange={(e) => setSettingsForm({ ...settingsForm, open_at: e.target.value })} />
+                    <input type="datetime-local" className="rec-input" style={{ width: '100%' }} value={settingsForm.open_at} onChange={(e) => updateSettingsForm({ ...settingsForm, open_at: e.target.value })} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>วัน-เวลาปิดรับสมัคร</label>
-                    <input type="datetime-local" className="rec-input" style={{ width: '100%' }} value={settingsForm.deadline_at} onChange={(e) => setSettingsForm({ ...settingsForm, deadline_at: e.target.value })} />
+                    <input type="datetime-local" className="rec-input" style={{ width: '100%' }} value={settingsForm.deadline_at} onChange={(e) => updateSettingsForm({ ...settingsForm, deadline_at: e.target.value })} />
                   </div>
                   <div style={{ gridColumn: '1 / -1' }}>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 4 }}>ข้อความประกาศหน้าแรก (แสดงใต้หัวข้อหลัก)</label>
-                    <input className="rec-input" style={{ width: '100%' }} placeholder="เช่น ขยายเวลารับสมัครถึงวันที่..." value={settingsForm.announcement_note} onChange={(e) => setSettingsForm({ ...settingsForm, announcement_note: e.target.value })} />
+                    <input className="rec-input" style={{ width: '100%' }} placeholder="เช่น ขยายเวลารับสมัครถึงวันที่..." value={settingsForm.announcement_note} onChange={(e) => updateSettingsForm({ ...settingsForm, announcement_note: e.target.value })} />
                   </div>
                 </div>
               </div>
@@ -1316,7 +1575,7 @@ export default function RecruitmentAdminPage() {
                   <button
                     type="button"
                     className="rec-btn rec-btn-outline rec-btn-sm"
-                    onClick={() => setSettingsForm({
+                    onClick={() => updateSettingsForm({
                       ...settingsForm,
                       timeline: [...settingsForm.timeline, { step: settingsForm.timeline.length + 1, title: '', dateRange: '', description: '' }],
                     })}
@@ -1334,7 +1593,7 @@ export default function RecruitmentAdminPage() {
                         onChange={(e) => {
                           const next = [...settingsForm.timeline];
                           next[idx] = { ...next[idx], title: e.target.value };
-                          setSettingsForm({ ...settingsForm, timeline: next });
+                          updateSettingsForm({ ...settingsForm, timeline: next });
                         }}
                       />
                       <input
@@ -1344,13 +1603,13 @@ export default function RecruitmentAdminPage() {
                         onChange={(e) => {
                           const next = [...settingsForm.timeline];
                           next[idx] = { ...next[idx], dateRange: e.target.value };
-                          setSettingsForm({ ...settingsForm, timeline: next });
+                          updateSettingsForm({ ...settingsForm, timeline: next });
                         }}
                       />
                       <button
                         type="button"
                         className="rec-btn rec-btn-danger rec-btn-sm"
-                        onClick={() => setSettingsForm({ ...settingsForm, timeline: settingsForm.timeline.filter((_, i) => i !== idx) })}
+                        onClick={() => updateSettingsForm({ ...settingsForm, timeline: settingsForm.timeline.filter((_, i) => i !== idx) })}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -1362,7 +1621,7 @@ export default function RecruitmentAdminPage() {
                         onChange={(e) => {
                           const next = [...settingsForm.timeline];
                           next[idx] = { ...next[idx], description: e.target.value };
-                          setSettingsForm({ ...settingsForm, timeline: next });
+                          updateSettingsForm({ ...settingsForm, timeline: next });
                         }}
                       />
                     </div>
@@ -1387,27 +1646,36 @@ export default function RecruitmentAdminPage() {
         const activeDoc = REQUIRED_DOCS.find((d) => d.key === (reviewDocKey === 'clause14' ? 'grade' : reviewDocKey)) || REQUIRED_DOCS[0];
         const activeDocPath = activeReviewMember[activeDoc.field];
         const activeDocUrl = reviewDocUrls[activeDoc.key];
+        const activeDocError = reviewDocErrors[activeDoc.key];
         const isPdf = String(activeDocPath || '').toLowerCase().endsWith('.pdf');
         const mobileShowsClause14 = reviewDocKey === 'clause14';
-
-        const buildReviewPatch = () => ({
-          clause14_checks: clause14Draft,
-          member_status: clause14Draft.overall === 'pass'
-            ? 'approved'
-            : clause14Draft.overall === 'fail'
-              ? 'revision_requested'
-              : activeReviewMember.member_status,
-          review_note: reviewNoteDraft,
-        });
+        const memberStatusMeta = MEMBER_STATUS_META[activeReviewMember.member_status] || {
+          label: activeReviewMember.member_status,
+          tone: 'slate',
+        };
+        const returnedDocKeys = getReturnedDocKeys(activeReviewMember);
+        const returnedDocLabels = returnedDocKeys
+          .map((k) => REQUIRED_DOCS.find((d) => d.key === k)?.shortLabel)
+          .filter(Boolean);
+        const isMemberReturned = activeReviewMember.member_status === 'revision_requested' || returnedDocKeys.length > 0;
 
         return (
           <div className="rec-modal-backdrop" role="dialog" aria-modal="true" onClick={(e) => { if (e.target === e.currentTarget) setReviewCtx(null); }}>
             <div className="rec-modal rec-modal-split">
               <div className="rec-modal-head">
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: 16.5, color: '#1e0a2e' }}>
-                    ตรวจใบสมัคร ({curIdx + 1}/{reviewCtx.listIds.length}) — {activeReviewMember.prefix}{activeReviewMember.full_name || activeReviewMember.email}
-                  </strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 16.5, color: '#1e0a2e' }}>
+                      ตรวจใบสมัคร ({curIdx + 1}/{reviewCtx.listIds.length}) — {activeReviewMember.prefix}{activeReviewMember.full_name || activeReviewMember.email}
+                    </strong>
+                    <span
+                      style={statusBadgeStyle(memberStatusMeta.tone)}
+                      data-testid="review-modal-status"
+                      data-status={activeReviewMember.member_status}
+                    >
+                      {memberStatusMeta.label}
+                    </span>
+                  </div>
                   <div style={{ fontSize: 12.5, color: '#64748b' }}>
                     พรรค {activeReviewParty?.party_name || '-'} • {activeReviewMember.position_label} • {activeReviewMember.classroom || '-'}
                   </div>
@@ -1428,6 +1696,23 @@ export default function RecruitmentAdminPage() {
                   </button>
                 </div>
               </div>
+
+              {isMemberReturned && (
+                <div className="rec-returned-banner" data-testid="review-modal-returned-banner">
+                  <div className="rec-returned-banner-head">
+                    <span style={statusBadgeStyle('rose')}>ตีกลับแล้ว</span>
+                    <span>
+                      สมาชิกคนนี้ถูกตีกลับเพื่อให้แก้ไขข้อมูล/เอกสาร
+                      {returnedDocLabels.length > 0 ? ` (${returnedDocLabels.join(', ')})` : ''}
+                    </span>
+                  </div>
+                  {activeReviewMember.review_note && (
+                    <div style={{ color: '#9f1239' }}>
+                      <strong>เหตุผลที่ตีกลับ:</strong> {activeReviewMember.review_note}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Mobile-only 2-pane switcher (hidden on iPad/Desktop >= 900px where both columns show side-by-side) */}
               <div className="rec-mobile-pane-tabs">
@@ -1611,14 +1896,24 @@ export default function RecruitmentAdminPage() {
                         const hasFile = Boolean(activeReviewMember[doc.field])
                           || (doc.key === 'consent' && hasOnlineGuardianConsent(activeReviewMember));
                         const st = activeReviewMember[doc.statusField] || 'pending';
+                        const isReturnedDoc = st === 'revision_requested';
+                        const isActiveTab = activeDoc.key === doc.key;
+                        const btnClass = isReturnedDoc
+                          ? 'rec-btn-danger'
+                          : isActiveTab
+                            ? 'rec-btn-purple'
+                            : 'rec-btn-outline';
                         return (
                           <button
                             key={doc.key}
                             type="button"
-                            className={`rec-btn rec-btn-sm ${activeDoc.key === doc.key ? 'rec-btn-purple' : 'rec-btn-outline'}`}
+                            className={`rec-btn rec-btn-sm ${btnClass}`}
+                            style={isActiveTab && isReturnedDoc ? { boxShadow: '0 0 0 2px #be123c' } : undefined}
                             onClick={() => setReviewDocKey(doc.key)}
                           >
-                            {!hasFile ? '✗' : st === 'approved' ? '✓' : '●'} {doc.shortLabel}
+                            {isReturnedDoc
+                              ? `↩ ${doc.shortLabel} • ตีกลับแล้ว`
+                              : `${!hasFile ? '✗' : st === 'approved' ? '✓' : '●'} ${doc.shortLabel}`}
                           </button>
                         );
                       })}
@@ -1658,11 +1953,11 @@ export default function RecruitmentAdminPage() {
                       </button>
                       <button
                         type="button"
-                        className="rec-btn rec-btn-amber rec-btn-sm"
+                        className={`rec-btn rec-btn-sm ${activeReviewMember[activeDoc.statusField] === 'revision_requested' ? 'rec-btn-danger' : 'rec-btn-amber'}`}
                         disabled={busy}
                         onClick={() => openRevisionModal(activeReviewMember, activeDoc.key, reviewNoteDraft)}
                       >
-                        ! ขอแก้
+                        {activeReviewMember[activeDoc.statusField] === 'revision_requested' ? '↩ ตีกลับแล้ว' : '! ขอแก้'}
                       </button>
                     </div>
                   </div>
@@ -1700,10 +1995,24 @@ export default function RecruitmentAdminPage() {
                           )}
                         </div>
                       </div>
-                    ) : !activeDocPath || !activeDocUrl ? (
+                    ) : !activeDocPath ? (
                       <div style={{ textAlign: 'center', color: '#be123c', padding: 24 }}>
                         <AlertCircle size={30} style={{ marginBottom: 8 }} />
                         <div style={{ fontWeight: 700 }}>ยังไม่ได้อัปโหลด {activeDoc.label}</div>
+                      </div>
+                    ) : !activeDocUrl ? (
+                      <div style={{ textAlign: 'center', color: '#be123c', padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                        <AlertCircle size={30} />
+                        <div style={{ fontWeight: 700 }}>
+                          {activeDocError || `ไม่สามารถโหลดพรีวิว ${activeDoc.label} ได้`}
+                        </div>
+                        <button
+                          type="button"
+                          className="rec-btn rec-btn-outline rec-btn-sm"
+                          onClick={() => setDocRetryTick((n) => n + 1)}
+                        >
+                          <RefreshCw size={13} /> ลองโหลดลิงก์เอกสารอีกครั้ง
+                        </button>
                       </div>
                     ) : isPdf ? (
                       <iframe src={activeDocUrl} title={activeDoc.label} />
@@ -1720,11 +2029,14 @@ export default function RecruitmentAdminPage() {
                     <button
                       type="button"
                       className="rec-btn rec-btn-outline rec-btn-sm"
-                      onClick={() => setClause14Draft({
-                        '1': 'pass', '2': 'pass', '3': 'pass', '4': 'pass',
-                        '5': 'pass', '6': 'pass', '7': 'pass', '8': 'pass',
-                        overall: 'pass',
-                      })}
+                      onClick={() => {
+                        reviewDirtyRef.current = true;
+                        setClause14Draft({
+                          '1': 'pass', '2': 'pass', '3': 'pass', '4': 'pass',
+                          '5': 'pass', '6': 'pass', '7': 'pass', '8': 'pass',
+                          overall: 'pass',
+                        });
+                      }}
                     >
                       <CheckCheck size={14} /> ติ๊กผ่านครบ 8 ข้อ
                     </button>
@@ -1742,14 +2054,20 @@ export default function RecruitmentAdminPage() {
                             <button
                               type="button"
                               className={`rec-btn rec-btn-sm ${val === 'pass' ? 'rec-btn-emerald' : 'rec-btn-outline'}`}
-                              onClick={() => setClause14Draft((prev) => ({ ...prev, [item.key]: 'pass' }))}
+                              onClick={() => {
+                                reviewDirtyRef.current = true;
+                                setClause14Draft((prev) => ({ ...prev, [item.key]: 'pass' }));
+                              }}
                             >
                               ✓ ผ่าน
                             </button>
                             <button
                               type="button"
                               className={`rec-btn rec-btn-sm ${val === 'fail' ? 'rec-btn-danger' : 'rec-btn-outline'}`}
-                              onClick={() => setClause14Draft((prev) => ({ ...prev, [item.key]: 'fail' }))}
+                              onClick={() => {
+                                reviewDirtyRef.current = true;
+                                setClause14Draft((prev) => ({ ...prev, [item.key]: 'fail' }));
+                              }}
                             >
                               ✗ ไม่ผ่าน
                             </button>
@@ -1764,14 +2082,20 @@ export default function RecruitmentAdminPage() {
                         <button
                           type="button"
                           className={`rec-btn rec-btn-sm ${clause14Draft.overall === 'pass' ? 'rec-btn-emerald' : 'rec-btn-outline'}`}
-                          onClick={() => setClause14Draft((prev) => ({ ...prev, overall: 'pass' }))}
+                          onClick={() => {
+                            reviewDirtyRef.current = true;
+                            setClause14Draft((prev) => ({ ...prev, overall: 'pass' }));
+                          }}
                         >
                           ✓ ผ่าน
                         </button>
                         <button
                           type="button"
                           className={`rec-btn rec-btn-sm ${clause14Draft.overall === 'fail' ? 'rec-btn-danger' : 'rec-btn-outline'}`}
-                          onClick={() => setClause14Draft((prev) => ({ ...prev, overall: 'fail' }))}
+                          onClick={() => {
+                            reviewDirtyRef.current = true;
+                            setClause14Draft((prev) => ({ ...prev, overall: 'fail' }));
+                          }}
                         >
                           ✗ ไม่ผ่าน
                         </button>
@@ -1786,7 +2110,10 @@ export default function RecruitmentAdminPage() {
                       className="rec-input"
                       placeholder="ระบุจุดที่ต้องแก้ไข เช่น รูป ปพ.6 ไม่ชัด..."
                       value={reviewNoteDraft}
-                      onChange={(e) => setReviewNoteDraft(e.target.value)}
+                      onChange={(e) => {
+                        reviewDirtyRef.current = true;
+                        setReviewNoteDraft(e.target.value);
+                      }}
                     />
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       <button
@@ -1801,13 +2128,23 @@ export default function RecruitmentAdminPage() {
                             overall: 'pass',
                           };
                           setClause14Draft(allPass);
+                          const shouldClearNote = activeReviewMember.member_status === 'revision_requested'
+                            || reviewNoteDraft === (activeReviewMember.review_note || '');
+                          const nextNote = shouldClearNote ? '' : reviewNoteDraft;
+                          if (shouldClearNote) setReviewNoteDraft('');
                           handleReviewMember(activeReviewMember, {
-                            doc_grade_status: 'approved',
-                            doc_conduct_status: 'approved',
-                            doc_consent_status: 'approved',
+                            doc_grade_status: activeReviewMember.doc_grade_path
+                              ? 'approved'
+                              : (activeReviewMember.doc_grade_status === 'revision_requested' ? 'pending' : activeReviewMember.doc_grade_status || 'pending'),
+                            doc_conduct_status: activeReviewMember.doc_conduct_path
+                              ? 'approved'
+                              : (activeReviewMember.doc_conduct_status === 'revision_requested' ? 'pending' : activeReviewMember.doc_conduct_status || 'pending'),
+                            doc_consent_status: (activeReviewMember.doc_consent_path || hasOnlineGuardianConsent(activeReviewMember))
+                              ? 'approved'
+                              : (activeReviewMember.doc_consent_status === 'revision_requested' ? 'pending' : activeReviewMember.doc_consent_status || 'pending'),
                             member_status: 'approved',
                             clause14_checks: allPass,
-                            review_note: reviewNoteDraft,
+                            review_note: nextNote,
                           });
                         }}
                       >
@@ -1815,12 +2152,12 @@ export default function RecruitmentAdminPage() {
                       </button>
                       <button
                         type="button"
-                        className="rec-btn rec-btn-amber rec-btn-sm"
+                        className={`rec-btn rec-btn-sm ${activeReviewMember.member_status === 'revision_requested' ? 'rec-btn-danger' : 'rec-btn-amber'}`}
                         style={{ flex: 1 }}
                         disabled={busy}
                         onClick={() => openRevisionModal(activeReviewMember, null, reviewNoteDraft)}
                       >
-                        <AlertCircle size={14} /> ขอแก้ไข (ปลดล็อก & ส่งเมล)
+                        <AlertCircle size={14} /> {activeReviewMember.member_status === 'revision_requested' ? 'ตีกลับแล้ว (แก้ไขเหตุผล)' : 'ตีกลับ (ปลดล็อก & ส่งเมล)'}
                       </button>
                     </div>
                   </div>
@@ -1832,8 +2169,8 @@ export default function RecruitmentAdminPage() {
                   <button type="button" className="rec-btn rec-btn-outline rec-btn-sm" disabled={curIdx <= 0} onClick={() => navigateReview(-1)}>
                     <ChevronLeft size={15} /> ก่อนหน้า
                   </button>
-                  <span style={statusBadgeStyle(MEMBER_STATUS_META[activeReviewMember.member_status]?.tone)}>
-                    {MEMBER_STATUS_META[activeReviewMember.member_status]?.label || activeReviewMember.member_status}
+                  <span style={statusBadgeStyle(memberStatusMeta.tone)} data-status={activeReviewMember.member_status}>
+                    {memberStatusMeta.label}
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1841,7 +2178,7 @@ export default function RecruitmentAdminPage() {
                     type="button"
                     className="rec-btn rec-btn-outline"
                     disabled={busy}
-                    onClick={() => handleReviewMember(activeReviewMember, buildReviewPatch())}
+                    onClick={() => handleSaveReviewModal()}
                   >
                     <Save size={14} /> บันทึก
                   </button>
@@ -1850,7 +2187,7 @@ export default function RecruitmentAdminPage() {
                       type="button"
                       className="rec-btn rec-btn-purple"
                       disabled={busy}
-                      onClick={() => handleReviewMember(activeReviewMember, buildReviewPatch(), { advanceNext: true })}
+                      onClick={() => handleSaveReviewModal({ advanceNext: true })}
                     >
                       <Save size={14} /> บันทึกและไปคนถัดไป <ChevronRight size={15} />
                     </button>
@@ -1859,10 +2196,7 @@ export default function RecruitmentAdminPage() {
                       type="button"
                       className="rec-btn rec-btn-purple"
                       disabled={busy}
-                      onClick={async () => {
-                        const ok = await handleReviewMember(activeReviewMember, buildReviewPatch());
-                        if (ok) setReviewCtx(null);
-                      }}
+                      onClick={() => handleSaveReviewModal({ closeOnSuccess: true })}
                     >
                       <CheckCircle2 size={14} /> บันทึกและเสร็จสิ้น
                     </button>
@@ -1877,12 +2211,12 @@ export default function RecruitmentAdminPage() {
       {/* ── INDIVIDUAL REVISION + EMAIL MODAL ── */}
       {revisionTarget && (
         <div
-          className="rec-modal-overlay"
+          className="rec-modal-backdrop"
           style={{ zIndex: 10050 }}
           onClick={() => !busy && setRevisionTarget(null)}
         >
           <div
-            className="rec-modal-card"
+            className="rec-modal"
             style={{ maxWidth: 540, width: '95%', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
             onClick={(e) => e.stopPropagation()}
           >

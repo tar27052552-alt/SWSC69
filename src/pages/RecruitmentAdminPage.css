@@ -44,6 +44,36 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
+}
+.rec-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #f3e8ff;
+  white-space: nowrap;
+}
+.rec-sync-pill.is-live {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(110, 231, 183, 0.45);
+  color: #d1fae5;
+}
+.rec-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+.rec-sync-pill.is-live .rec-sync-dot {
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25);
 }
 
 /* KPI Strip */
@@ -250,6 +280,12 @@
   font-weight: 700;
   white-space: nowrap;
 }
+.rec-table tr.rec-row-returned td {
+  background: #fff1f2;
+}
+.rec-table tr.rec-row-returned:hover td {
+  background: #ffe4e6;
+}
 
 /* Notice */
 .rec-notice {
@@ -263,8 +299,28 @@
   font-weight: 600;
 }
 .rec-notice-success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.rec-notice-warning { background: #fffbeb; color: #92400e; border: 1px solid #fcd34d; }
 .rec-notice-error { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; }
 .rec-notice-info { background: #f3e8ff; color: #4a1270; border: 1px solid #d8b4fe; }
+.rec-returned-banner {
+  margin: 10px 18px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fff1f2;
+  border: 1.5px solid #fda4af;
+  color: #881337;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.rec-returned-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 800;
+}
 
 /* All-in-One Member Document Review Modal */
 .rec-modal-backdrop {
@@ -391,6 +447,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.rec-mobile-card.rec-row-returned {
+  background: #fff1f2;
+  border-color: #fda4af;
 }
 .rec-mobile-card-head {
   display: flex;

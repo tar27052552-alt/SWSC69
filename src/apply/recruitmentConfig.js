@@ -121,7 +121,7 @@ export const CLAUSE_14_ITEMS = [
 export const PARTY_STATUS_META = {
   draft: { label: 'กำลังจัดเตรียม (ร่าง)', tone: 'slate' },
   submitted: { label: 'ส่งใบสมัครแล้ว (รอ คณะกรรมการสภานักเรียน ตรวจ)', tone: 'amber' },
-  revision_requested: { label: 'ส่งกลับให้แก้ไขเอกสาร', tone: 'rose' },
+  revision_requested: { label: 'ตีกลับแล้ว (ส่งกลับให้แก้ไข)', tone: 'rose' },
   approved: { label: 'ผ่านการรับรองคุณสมบัติ', tone: 'emerald' },
   rejected: { label: 'ไม่ผ่านการรับรอง', tone: 'red' },
 };
@@ -129,8 +129,17 @@ export const PARTY_STATUS_META = {
 export const MEMBER_STATUS_META = {
   pending: { label: 'รอตรวจ', tone: 'slate' },
   approved: { label: 'ผ่าน', tone: 'emerald' },
-  revision_requested: { label: 'ขอแก้ไข', tone: 'rose' },
+  revision_requested: { label: 'ตีกลับแล้ว', tone: 'rose' },
 };
+
+const RETURNABLE_DOC_KEYS = ['grade', 'conduct', 'consent'];
+
+export function getReturnedDocKeys(member) {
+  if (!member || typeof member !== 'object') return [];
+  return REQUIRED_DOCS
+    .filter((doc) => RETURNABLE_DOC_KEYS.includes(doc.key) && member[doc.statusField] === 'revision_requested')
+    .map((doc) => doc.key);
+}
 
 export function isValidSchoolEmail(email, domain = ALLOWED_EMAIL_DOMAIN) {
   const clean = String(email || '').trim().toLowerCase();

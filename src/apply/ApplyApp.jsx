@@ -9,6 +9,7 @@ import {
 import { applySupabase as supabase } from './applySupabaseClient';
 import PublicNavigation from '../portfolio/PublicNavigation';
 import { callRecruitment, uploadRecruitmentDoc } from './recruitmentApi';
+import { publishLocalRecruitmentSync, subscribeRecruitmentSync } from './recruitmentSync';
 import ApplicationFormPrint, { InlineApplicationPreview } from './ApplicationFormPrint';
 import { loadMemberAttachmentPages } from './docPageRenderer';
 import GoogleSignInModal from './GoogleSignInModal';
@@ -28,6 +29,7 @@ import {
   REQUIRED_DOCS,
   extractStudentIdFromEmail,
   getMemberCompleteness,
+  getReturnedDocKeys,
   getStudyPlanConfig,
   hasOnlineGuardianConsent,
   isMemberSubmittedLocked,
@@ -159,10 +161,19 @@ export default function ApplyApp() {
   const [wizardStep, setWizardStep] = useState(1); // 1: info, 2: sign, 3: docs, 4: review & submit
   const [saveState, setSaveState] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [lastSavedAt, setLastSavedAt] = useState('');
+  const [syncStatus, setSyncStatus] = useState('INITIAL');
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const lastSyncedJsonRef = useRef('');
   const autosaveTimerRef = useRef(null);
   const wizardTopRef = useRef(null);
+  const selfFormRef = useRef(null);
+  const partyFormRef = useRef(null);
+  const partyFormDirtyRef = useRef(false);
+  const lastPartyIdRef = useRef(null);
+  const lastPhotoKeyRef = useRef('');
+  const sessionRef = useRef(null);
+  const myStateRef = useRef(null);
+  const allowedDomainRef = useRef(ALLOWED_EMAIL_DOMAIN);
   const [printApp, setPrintApp] = useState(null); // { mode: 'single'|'roster'|'bundle', member, party, members, photoData, photoMap } | null
   const [showSignInModal, setShowSignInModal] = useState(false);
 
@@ -238,7 +249,27 @@ export default function ApplyApp() {
 
   const showNotice = (type, text) => setNotice({ type, text });
 
-  const loadPublic = useCallback(async () => {
+  useEffect(() => {
+    selfFormRef.current = selfForm;
+  }, [selfForm]);
+
+  useEffect(() => {
+    partyFormRef.current = partyForm;
+  }, [partyForm]);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    myStateRef.current = myState;
+  }, [myState]);
+
+  useEffect(() => {
+    allowedDomainRef.current = allowedDomain;
+  }, [allowedDomain]);
+
+  const loadPublic = useCallback(async ({ silent = false } = {}) => {
     try {
       const data = await callRecruitment({ action: 'public_overview' }, { requireAuth: false });
       setPublicData(data);
@@ -250,117 +281,180 @@ export default function ApplyApp() {
         }
       }
     } catch (err) {
-      console.error('loadPublic failed:', err);
+      if (!silent) {
+        console.error('loadPublic failed:', err);
+      }
     }
   }, []);
 
-  const loadMyState = useCallback(async () => {
-    setMyStateError('');
-    try {
-      const data = await callRecruitment({ action: 'my_state' }, { requireAuth: true });
-      setMyState(data);
-      if (data.eligibleStudent && !data.party) {
-        setCreateForm((prev) => ({
-          ...prev,
-          prefix: data.eligibleStudent.prefix || prev.prefix,
-          full_name: data.eligibleStudent.full_name || prev.full_name,
-          student_id: data.eligibleStudent.student_id || prev.student_id,
-          student_no: data.eligibleStudent.student_no ?? prev.student_no,
-          classroom: data.eligibleStudent.classroom || prev.classroom,
-        }));
-      }
-      if (data.myMember) {
-        const resolvedRoom = data.myMember.classroom || data.eligibleStudent?.classroom || 'ม.4/1';
-        const baseForm = {
-          memberId: data.myMember.id,
-          prefix: resolvePrefixByAge(data.myMember.prefix || data.eligibleStudent?.prefix || 'นาย', data.myMember.birth_date),
-          full_name: data.myMember.full_name || data.eligibleStudent?.full_name || '',
-          nickname: data.myMember.nickname || '',
-          student_id: data.myMember.student_id || data.eligibleStudent?.student_id || extractStudentIdFromEmail(data.myMember.email),
-          student_no: data.myMember.student_no ?? data.eligibleStudent?.student_no ?? '',
-          classroom: resolvedRoom,
-          study_plan: resolveStudyPlan(resolvedRoom, data.myMember.study_plan),
-          birth_date: data.myMember.birth_date || '',
-          nationality: data.myMember.nationality || 'ไทย',
-          religion: data.myMember.religion || 'พุทธ',
-          experience: data.myMember.experience || '',
-          photo_path: data.myMember.photo_path || '',
-          is_special_room: Boolean(data.myMember.is_special_room),
-          special_room_or_club: data.myMember.special_room_or_club || '',
-          gpax: data.myMember.gpax !== null && data.myMember.gpax !== undefined ? Number(data.myMember.gpax).toFixed(2) : '',
-          phone: formatThaiPhoneInput(data.myMember.phone || ''),
-          position_key: data.myMember.position_key || 'academic',
-          student_signature_data: data.myMember.student_signature_data || '',
-          guardian_name: data.myMember.guardian_name || '',
-          guardian_relation: data.myMember.guardian_relation || 'บิดา',
-          guardian_phone: formatThaiPhoneInput(data.myMember.guardian_phone || ''),
-          guardian_comment: data.myMember.guardian_comment || '',
-          guardian_signature_data: data.myMember.guardian_signature_data || '',
-          guardian_consent_accepted: Boolean(data.myMember.guardian_signature_data),
-        };
-        const draftKey = `swsc_apply_draft_${data.myMember.id}`;
-        let mergedForm = baseForm;
-        if (isMemberSubmittedLocked(data.myMember)) {
-          try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+  const applyMyStateData = useCallback((data, { silent = false } = {}) => {
+    if (!data) return;
+    setMyState(data);
+    if (data.eligibleStudent && !data.party) {
+      setCreateForm((prev) => ({
+        ...prev,
+        prefix: data.eligibleStudent.prefix || prev.prefix,
+        full_name: data.eligibleStudent.full_name || prev.full_name,
+        student_id: data.eligibleStudent.student_id || prev.student_id,
+        student_no: data.eligibleStudent.student_no ?? prev.student_no,
+        classroom: data.eligibleStudent.classroom || prev.classroom,
+      }));
+    }
+    if (data.myMember) {
+      const resolvedRoom = data.myMember.classroom || data.eligibleStudent?.classroom || 'ม.4/1';
+      const baseForm = {
+        memberId: data.myMember.id,
+        prefix: resolvePrefixByAge(data.myMember.prefix || data.eligibleStudent?.prefix || 'นาย', data.myMember.birth_date),
+        full_name: data.myMember.full_name || data.eligibleStudent?.full_name || '',
+        nickname: data.myMember.nickname || '',
+        student_id: data.myMember.student_id || data.eligibleStudent?.student_id || extractStudentIdFromEmail(data.myMember.email),
+        student_no: data.myMember.student_no ?? data.eligibleStudent?.student_no ?? '',
+        classroom: resolvedRoom,
+        study_plan: resolveStudyPlan(resolvedRoom, data.myMember.study_plan),
+        birth_date: data.myMember.birth_date || '',
+        nationality: data.myMember.nationality || 'ไทย',
+        religion: data.myMember.religion || 'พุทธ',
+        experience: data.myMember.experience || '',
+        photo_path: data.myMember.photo_path || '',
+        is_special_room: Boolean(data.myMember.is_special_room),
+        special_room_or_club: data.myMember.special_room_or_club || '',
+        gpax: data.myMember.gpax !== null && data.myMember.gpax !== undefined ? Number(data.myMember.gpax).toFixed(2) : '',
+        phone: formatThaiPhoneInput(data.myMember.phone || ''),
+        position_key: data.myMember.position_key || 'academic',
+        student_signature_data: data.myMember.student_signature_data || '',
+        guardian_name: data.myMember.guardian_name || '',
+        guardian_relation: data.myMember.guardian_relation || 'บิดา',
+        guardian_phone: formatThaiPhoneInput(data.myMember.guardian_phone || ''),
+        guardian_comment: data.myMember.guardian_comment || '',
+        guardian_signature_data: data.myMember.guardian_signature_data || '',
+        guardian_consent_accepted: Boolean(data.myMember.guardian_signature_data),
+      };
+      const baseJson = JSON.stringify(baseForm);
+      const draftKey = `swsc_apply_draft_${data.myMember.id}`;
+      const locked = isMemberSubmittedLocked(data.myMember);
+      const currentSelfForm = selfFormRef.current;
+
+      if (locked) {
+        try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+        lastSyncedJsonRef.current = baseJson;
+        setSelfForm(baseForm);
+      } else if (silent && currentSelfForm && currentSelfForm.memberId === data.myMember.id) {
+        const isSelfDirty = Boolean(lastSyncedJsonRef.current)
+          && JSON.stringify(currentSelfForm) !== lastSyncedJsonRef.current;
+        if (isSelfDirty) {
+          const mergedLive = {
+            ...currentSelfForm,
+            memberId: baseForm.memberId,
+            prefix: baseForm.prefix,
+            full_name: baseForm.full_name,
+            student_id: baseForm.student_id,
+            student_no: baseForm.student_no,
+            classroom: baseForm.classroom,
+            study_plan: getStudyPlanConfig(baseForm.classroom).locked
+              ? baseForm.study_plan
+              : (currentSelfForm.study_plan || baseForm.study_plan),
+            photo_path: baseForm.photo_path,
+          };
+          lastSyncedJsonRef.current = baseJson;
+          setSelfForm(mergedLive);
         } else {
+          lastSyncedJsonRef.current = baseJson;
+          setSelfForm(baseForm);
           try {
-            const rawDraft = localStorage.getItem(draftKey);
-            if (rawDraft) {
-              const parsed = JSON.parse(rawDraft);
-              if (parsed && parsed.memberId === data.myMember.id) {
-                mergedForm = {
-                  ...baseForm,
-                  ...parsed,
-                  // Never let local draft overwrite officially locked identity fields
-                  prefix: baseForm.prefix,
-                  full_name: baseForm.full_name,
-                  student_id: baseForm.student_id,
-                  student_no: baseForm.student_no,
-                  classroom: baseForm.classroom,
-                  study_plan: getStudyPlanConfig(baseForm.classroom).locked
-                    ? baseForm.study_plan
-                    : (parsed.study_plan || baseForm.study_plan),
-                };
-              }
-            }
+            localStorage.setItem(draftKey, baseJson);
           } catch {
-            // ignore corrupt draft
+            // ignore storage errors
           }
         }
-        lastSyncedJsonRef.current = JSON.stringify(baseForm);
-        setSelfForm(mergedForm);
-
-        const sid = data.myMember.student_id || extractStudentIdFromEmail(data.myMember.email);
-        const room = data.myMember.classroom || 'ม.4/1';
-        if (sid || data.myMember.photo_path) {
-          setPhotoLoading(true);
-          callRecruitment({
-            action: 'get_student_photo',
-            memberId: data.myMember.id,
-            student_id: sid,
-            classroom: room,
-            photo_path: data.myMember.photo_path || null,
-          })
-            .then((res) => setSelfPhoto(res))
-            .catch(() => setSelfPhoto({ found: false }))
-            .finally(() => setPhotoLoading(false));
+      } else {
+        let mergedForm = baseForm;
+        try {
+          const rawDraft = localStorage.getItem(draftKey);
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft);
+            if (parsed && parsed.memberId === data.myMember.id) {
+              mergedForm = {
+                ...baseForm,
+                ...parsed,
+                // Never let local draft overwrite officially locked identity fields
+                prefix: baseForm.prefix,
+                full_name: baseForm.full_name,
+                student_id: baseForm.student_id,
+                student_no: baseForm.student_no,
+                classroom: baseForm.classroom,
+                photo_path: baseForm.photo_path,
+                study_plan: getStudyPlanConfig(baseForm.classroom).locked
+                  ? baseForm.study_plan
+                  : (parsed.study_plan || baseForm.study_plan),
+              };
+            }
+          }
+        } catch {
+          // ignore corrupt draft
         }
+        lastSyncedJsonRef.current = baseJson;
+        setSelfForm(mergedForm);
       }
-      if (data.party) {
-        setPartyForm({
-          party_name: data.party.party_name || '',
-          slogan: data.party.slogan || '',
-          ideology: data.party.ideology || '',
-          policies: Array.isArray(data.party.policies) && data.party.policies.length > 0
-            ? data.party.policies
-            : [{ title: '', detail: '' }],
-        });
+
+      const sid = data.myMember.student_id || extractStudentIdFromEmail(data.myMember.email);
+      const room = data.myMember.classroom || 'ม.4/1';
+      const photoKey = `${data.myMember.id}:${sid || ''}:${data.myMember.photo_path || ''}`;
+      if ((sid || data.myMember.photo_path) && (!silent || lastPhotoKeyRef.current !== photoKey)) {
+        lastPhotoKeyRef.current = photoKey;
+        setPhotoLoading(true);
+        callRecruitment({
+          action: 'get_student_photo',
+          memberId: data.myMember.id,
+          student_id: sid,
+          classroom: room,
+          photo_path: data.myMember.photo_path || null,
+        })
+          .then((res) => setSelfPhoto(res))
+          .catch(() => setSelfPhoto({ found: false }))
+          .finally(() => setPhotoLoading(false));
       }
-    } catch (err) {
-      setMyStateError(err.message || 'ไม่สามารถโหลดข้อมูลบัญชีได้ กรุณาลองใหม่อีกครั้ง');
-      showNotice('error', err.message);
+    } else {
+      lastSyncedJsonRef.current = '';
+      lastPhotoKeyRef.current = '';
+      setSelfForm(null);
+    }
+
+    if (data.party) {
+      const nextPartyForm = {
+        party_name: data.party.party_name || '',
+        slogan: data.party.slogan || '',
+        ideology: data.party.ideology || '',
+        policies: Array.isArray(data.party.policies) && data.party.policies.length > 0
+          ? data.party.policies
+          : [{ title: '', detail: '' }],
+      };
+      const partyChanged = lastPartyIdRef.current !== data.party.id;
+      if (!silent || !partyFormDirtyRef.current || !partyFormRef.current || partyChanged) {
+        setPartyForm(nextPartyForm);
+        partyFormDirtyRef.current = false;
+      }
+      lastPartyIdRef.current = data.party.id;
+    } else {
+      lastPartyIdRef.current = null;
+      partyFormDirtyRef.current = false;
+      setPartyForm(null);
     }
   }, []);
+
+  const loadMyState = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setMyStateError('');
+    }
+    try {
+      const data = await callRecruitment({ action: 'my_state' }, { requireAuth: true });
+      applyMyStateData(data, { silent });
+    } catch (err) {
+      if (!silent) {
+        setMyStateError(err.message || 'ไม่สามารถโหลดข้อมูลบัญชีได้ กรุณาลองใหม่อีกครั้ง');
+        showNotice('error', err.message);
+      }
+    }
+  }, [applyMyStateData]);
 
   useEffect(() => {
     try { localStorage.removeItem('swsc_oauth_return'); } catch { /* ignore */ }
@@ -405,6 +499,26 @@ export default function ApplyApp() {
     };
   }, [loadPublic, loadMyState]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeRecruitmentSync(supabase, {
+      onSync: async (payload) => {
+        const currentSession = sessionRef.current;
+        const currentEmail = String(currentSession?.user?.email || '').trim().toLowerCase();
+        const schoolAuthed = Boolean(currentSession && isValidSchoolEmail(currentEmail, allowedDomainRef.current));
+        if (payload?.scope === 'settings' || !myStateRef.current?.party) {
+          await loadPublic({ silent: true });
+        }
+        if (schoolAuthed) {
+          await loadMyState({ silent: true });
+        }
+      },
+      onStatusChange: (status) => {
+        setSyncStatus(status);
+      },
+    });
+    return unsubscribe;
+  }, [loadPublic, loadMyState]);
+
   const handleGoogleSignIn = () => {
     setNotice(null);
     setShowSignInModal(true);
@@ -429,6 +543,8 @@ export default function ApplyApp() {
   const isEditable = Boolean(party && ['draft', 'revision_requested'].includes(party.status));
   const isMyMemberLocked = isMemberSubmittedLocked(myMember);
   const canEditMyForm = Boolean(isEditable && !isMyMemberLocked);
+  const returnedDocKeys = useMemo(() => getReturnedDocKeys(myMember), [myMember]);
+  const isMyReturned = Boolean(myMember?.member_status === 'revision_requested' || returnedDocKeys.length > 0);
 
   const liveMergedMember = useMemo(() => {
     if (!myMember) return null;
@@ -483,6 +599,12 @@ export default function ApplyApp() {
       const res = await callRecruitment({ action: 'upsert_member', ...formSnapshot });
       lastSyncedJsonRef.current = json;
       setMyState(res);
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'upsert_member',
+        partyId: res?.party?.id || myStateRef.current?.party?.id || null,
+        memberId: formSnapshot.memberId,
+      });
       setSaveState('saved');
       setLastSavedAt(new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }));
       return true;
@@ -513,7 +635,8 @@ export default function ApplyApp() {
 
   const goToWizardStep = (nextStep) => {
     const clamped = Math.min(4, Math.max(1, nextStep));
-    if (clamped > wizardStep) {
+    const allowReturnedQuickJump = isMyReturned && clamped < 4;
+    if (clamped > wizardStep && !allowReturnedQuickJump) {
       if (clamped >= 2 && !step1Done) {
         showNotice('error', `กรุณากรอกข้อมูลในขั้นที่ 1 ให้ครบทุกช่องก่อนไปขั้นถัดไป — ยังขาด: ${step1Missing.join(', ')}`);
         return;
@@ -526,6 +649,32 @@ export default function ApplyApp() {
         showNotice('error', 'กรุณาอัปโหลดเอกสารบังคับให้ครบทั้ง 2 ฉบับ (ปพ.6 และหลักฐานคุณลักษณะฯ) ในขั้นที่ 3 ก่อนไปขั้นตรวจสอบและส่ง');
         return;
       }
+    }
+    if (clamped === 4 && !allowReturnedQuickJump) {
+      // Keep Step 4 gated even when jumping from Step 2/3 if required items are incomplete
+      if (!step1Done) {
+        showNotice('error', `กรุณากรอกข้อมูลในขั้นที่ 1 ให้ครบทุกช่องก่อนไปขั้นถัดไป — ยังขาด: ${step1Missing.join(', ')}`);
+        return;
+      }
+      if (!step2Done) {
+        showNotice('error', 'กรุณาลงลายเซ็นนักเรียนและให้ผู้ปกครองกรอกข้อมูลพร้อมลงลายเซ็นในขั้นที่ 2 ให้เรียบร้อยก่อนไปขั้นถัดไป');
+        return;
+      }
+      if (!step3Done) {
+        showNotice('error', 'กรุณาอัปโหลดเอกสารบังคับให้ครบทั้ง 2 ฉบับ (ปพ.6 และหลักฐานคุณลักษณะฯ) ในขั้นที่ 3 ก่อนไปขั้นตรวจสอบและส่ง');
+        return;
+      }
+    } else if (clamped === 4 && (!step1Done || !step2Done || !step3Done)) {
+      if (!step1Done) {
+        showNotice('error', `กรุณากรอกข้อมูลในขั้นที่ 1 ให้ครบทุกช่องก่อนไปขั้นตรวจสอบและส่ง — ยังขาด: ${step1Missing.join(', ')}`);
+        return;
+      }
+      if (!step2Done) {
+        showNotice('error', 'กรุณาลงลายเซ็นนักเรียนและให้ผู้ปกครองกรอกข้อมูลพร้อมลงลายเซ็นในขั้นที่ 2 ให้เรียบร้อยก่อนไปขั้นตรวจสอบและส่ง');
+        return;
+      }
+      showNotice('error', 'กรุณาอัปโหลดเอกสารบังคับให้ครบทั้ง 2 ฉบับ (ปพ.6 และหลักฐานคุณลักษณะฯ) ในขั้นที่ 3 ก่อนไปขั้นตรวจสอบและส่ง');
+      return;
     }
     if (selfForm && canEditMyForm) {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
@@ -545,7 +694,13 @@ export default function ApplyApp() {
       if (!synced) throw new Error('บันทึกข้อมูลล่าสุดไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
       const res = await callRecruitment({ action: 'submit_member' });
       try { localStorage.removeItem(`swsc_apply_draft_${myMember.id}`); } catch { /* ignore */ }
-      setMyState(res);
+      applyMyStateData(res, { silent: false });
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'submit_member',
+        partyId: res?.party?.id || party?.id || null,
+        memberId: myMember.id,
+      });
       setSubmitConfirmOpen(false);
       setSaveState('saved');
       showNotice('success', 'ยืนยันและส่งใบสมัครส่วนตัวเรียบร้อยแล้ว! ใบสมัครของคุณถูกล็อกรอหัวหน้าพรรคยื่นส่งและ คณะกรรมการสภานักเรียน ตรวจสอบ');
@@ -571,9 +726,14 @@ export default function ApplyApp() {
         ...createForm,
         policies: [],
       });
-      setMyState(data);
+      applyMyStateData(data, { silent: false });
       sessionStorage.removeItem('swsc_join_code');
-      await loadMyState();
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'create_party',
+        partyId: data?.party?.id || null,
+        memberId: data?.myMember?.id || null,
+      });
       setWorkspaceTab('party');
       showNotice('success', `สร้างพรรค "${data.party?.party_name}" เรียบร้อยแล้ว! คัดลอกลิงก์เชิญส่งให้เพื่อนอีก ${targetCount - 1} คนได้เลย`);
     } catch (err) {
@@ -588,12 +748,18 @@ export default function ApplyApp() {
     setBusy(true);
     setNotice(null);
     try {
-      await callRecruitment({
+      const data = await callRecruitment({
         action: 'join_party',
         invite_code: joinCodeInput.trim().toUpperCase(),
       });
       sessionStorage.removeItem('swsc_join_code');
-      await loadMyState();
+      applyMyStateData(data, { silent: false });
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'join_party',
+        partyId: data?.party?.id || null,
+        memberId: data?.myMember?.id || null,
+      });
       setWorkspaceTab('me');
       showNotice('success', 'เข้าร่วมพรรคเรียบร้อยแล้ว กรุณากรอกใบสมัครและอัปโหลดเอกสารทั้ง 3 รายการ');
     } catch (err) {
@@ -605,9 +771,20 @@ export default function ApplyApp() {
 
   const handleDocUpload = async (memberId, docType, file) => {
     if (!file) return;
-    const target = members.find((m) => m.id === memberId) || myMember;
+
+    if (memberId === myMember?.id && selfForm) {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      const flushed = await syncSelfFormToServer(selfForm);
+      if (!flushed) {
+        showNotice('error', 'บันทึกข้อมูลล่าสุดไม่สำเร็จ กรุณาลองใหม่อีกครั้งก่อนอัปโหลดเอกสาร');
+        return;
+      }
+    }
+
+    const latestMembers = myStateRef.current?.members || members;
+    const target = latestMembers.find((m) => m.id === memberId) || myStateRef.current?.myMember || myMember;
     const rawGpax =
-      memberId === myMember?.id && selfForm.gpax !== '' && selfForm.gpax !== null && selfForm.gpax !== undefined
+      memberId === myMember?.id && selfForm && selfForm.gpax !== '' && selfForm.gpax !== null && selfForm.gpax !== undefined
         ? Number(selfForm.gpax)
         : target?.gpax !== null && target?.gpax !== undefined && target?.gpax !== ''
           ? Number(target.gpax)
@@ -622,37 +799,81 @@ export default function ApplyApp() {
     setUploadingKey(`${memberId}:${docType}`);
     setNotice(null);
     try {
-      const { path, verification } = await uploadRecruitmentDoc({ memberId, docType, file, expectedGpax });
-      const fieldName =
-        docType === 'grade' ? 'doc_grade_path'
-        : docType === 'conduct' ? 'doc_conduct_path'
-        : docType === 'photo' ? 'photo_path'
-        : 'doc_consent_path';
-      await callRecruitment({
-        action: 'upsert_member',
-        memberId,
-        prefix: target.prefix || 'นาย',
-        full_name: target.full_name || '',
-        nickname: target.nickname || '',
-        student_id: target.student_id || '',
-        classroom: target.classroom || '',
-        study_plan: target.study_plan || '',
-        birth_date: target.birth_date || null,
-        nationality: target.nationality || 'ไทย',
-        religion: target.religion || 'พุทธ',
-        experience: target.experience || '',
-        is_special_room: Boolean(target.is_special_room),
-        special_room_or_club: target.special_room_or_club || '',
-        gpax: expectedGpax ?? target.gpax,
-        phone: target.phone || '',
-        position_key: target.position_key || 'academic',
-        [fieldName]: path,
-      });
-      await loadMyState();
-      if (verification?.message) {
-        showNotice(verification.status === 'warning' ? 'warning' : 'success', verification.message);
-      } else {
-        showNotice('success', docType === 'photo' ? 'อัปโหลดรูปถ่าย 1.5 นิ้วเรียบร้อยแล้ว' : 'อัปโหลดเอกสารเรียบร้อยแล้ว');
+      const { path, verification, state } = await uploadRecruitmentDoc({ memberId, docType, file, expectedGpax });
+      if (docType === 'grade' || docType === 'conduct') {
+        if (state) {
+          applyMyStateData(state, { silent: true });
+        } else {
+          await loadMyState({ silent: true });
+        }
+        publishLocalRecruitmentSync({
+          scope: 'member',
+          action: 'verify_doc',
+          partyId: party?.id || null,
+          memberId,
+        });
+        if (verification?.message) {
+          showNotice(verification.status === 'warning' ? 'warning' : 'success', verification.message);
+        } else {
+          showNotice('success', 'อัปโหลดเอกสารเรียบร้อยแล้ว');
+        }
+      } else if (docType === 'consent') {
+        const verifyRes = await callRecruitment({
+          action: 'verify_doc',
+          memberId,
+          docType: 'consent',
+          path,
+        });
+        if (verifyRes?.state) {
+          applyMyStateData(verifyRes.state, { silent: true });
+        } else {
+          await loadMyState({ silent: true });
+        }
+        publishLocalRecruitmentSync({
+          scope: 'member',
+          action: 'verify_doc',
+          partyId: party?.id || null,
+          memberId,
+        });
+        if (verifyRes?.verification?.message) {
+          showNotice(verifyRes.verification.status === 'warning' ? 'warning' : 'success', verifyRes.verification.message);
+        } else {
+          showNotice('success', 'อัปโหลดหนังสือยินยอมผู้ปกครองเรียบร้อยแล้ว');
+        }
+      } else if (docType === 'photo') {
+        const basePayload = memberId === myMember?.id && selfForm
+          ? selfForm
+          : {
+              memberId,
+              prefix: target?.prefix || 'นาย',
+              full_name: target?.full_name || '',
+              nickname: target?.nickname || '',
+              student_id: target?.student_id || '',
+              classroom: target?.classroom || '',
+              study_plan: target?.study_plan || '',
+              birth_date: target?.birth_date || null,
+              nationality: target?.nationality || 'ไทย',
+              religion: target?.religion || 'พุทธ',
+              experience: target?.experience || '',
+              is_special_room: Boolean(target?.is_special_room),
+              special_room_or_club: target?.special_room_or_club || '',
+              gpax: expectedGpax ?? target?.gpax,
+              phone: target?.phone || '',
+              position_key: target?.position_key || 'academic',
+            };
+        const res = await callRecruitment({
+          action: 'upsert_member',
+          ...basePayload,
+          photo_path: path,
+        });
+        applyMyStateData(res, { silent: true });
+        publishLocalRecruitmentSync({
+          scope: 'member',
+          action: 'upsert_member',
+          partyId: party?.id || null,
+          memberId,
+        });
+        showNotice('success', 'อัปโหลดรูปถ่าย 1.5 นิ้วเรียบร้อยแล้ว');
       }
     } catch (err) {
       showNotice('error', err.message);
@@ -676,8 +897,15 @@ export default function ApplyApp() {
     setBusy(true);
     setNotice(null);
     try {
-      await callRecruitment({ action: 'update_party', ...partyForm });
-      await loadMyState();
+      const res = await callRecruitment({ action: 'update_party', ...partyForm });
+      partyFormDirtyRef.current = false;
+      applyMyStateData(res, { silent: false });
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'update_party',
+        partyId: res?.party?.id || party?.id || null,
+        memberId: null,
+      });
       showNotice('success', 'บันทึกข้อมูลและนโยบายพรรคเรียบร้อยแล้ว');
     } catch (err) {
       showNotice('error', err.message);
@@ -694,8 +922,14 @@ export default function ApplyApp() {
     setBusy(true);
     setNotice(null);
     try {
-      await callRecruitment({ action: 'remove_member', memberId: member.id });
-      await loadMyState();
+      const res = await callRecruitment({ action: 'remove_member', memberId: member.id });
+      applyMyStateData(res, { silent: false });
+      publishLocalRecruitmentSync({
+        scope: 'member',
+        action: 'remove_member',
+        partyId: party?.id || null,
+        memberId: member.id,
+      });
       showNotice('info', 'อัปเดตรายชื่อสมาชิกพรรคเรียบร้อยแล้ว');
     } catch (err) {
       showNotice('error', err.message);
@@ -710,14 +944,19 @@ export default function ApplyApp() {
       `ยืนยันลบพรรค "${party.party_name}" ใช่หรือไม่?\n\nการลบพรรคจะลบรายชื่อสมาชิกทั้งหมด (${members.length} คน) และเอกสารที่อัปโหลดไว้ในพรรคนี้ออกทั้งหมด และไม่สามารถกู้คืนได้`,
     );
     if (!ok) return;
+    const deletedPartyId = party.id;
     setBusy(true);
     setNotice(null);
     try {
       const data = await callRecruitment({ action: 'delete_party' });
-      setMyState(data);
-      setSelfForm(null);
-      setPartyForm(null);
+      applyMyStateData(data, { silent: false });
       setSelfPhoto(null);
+      publishLocalRecruitmentSync({
+        scope: 'all',
+        action: 'delete_party',
+        partyId: deletedPartyId,
+        memberId: null,
+      });
       showNotice('info', `ลบพรรค "${party.party_name}" เรียบร้อยแล้ว คุณสามารถสร้างพรรคใหม่หรือเข้าร่วมพรรคอื่นได้ทันที`);
     } catch (err) {
       showNotice('error', err.message);
@@ -733,8 +972,14 @@ export default function ApplyApp() {
     setBusy(true);
     setNotice(null);
     try {
-      await callRecruitment({ action: 'submit_party' });
-      await loadMyState();
+      const res = await callRecruitment({ action: 'submit_party' });
+      applyMyStateData(res, { silent: false });
+      publishLocalRecruitmentSync({
+        scope: 'party',
+        action: 'submit_party',
+        partyId: res?.party?.id || party?.id || null,
+        memberId: null,
+      });
       showNotice('success', 'ส่งใบสมัครพรรคเรียบร้อยแล้ว! คณะกรรมการสภานักเรียน จะตรวจสอบคุณสมบัติและเอกสารของสมาชิกทุกคนต่อไป');
     } catch (err) {
       showNotice('error', err.message);
@@ -885,13 +1130,22 @@ export default function ApplyApp() {
                 <span className="apply-compact-room">{myMember.classroom}</span>
               )}
             </div>
-            <button
-              type="button"
-              className="apply-compact-btn"
-              onClick={handleSignOut}
-            >
-              <LogOut size={13} /> ออก
-            </button>
+            <div className="apply-compact-actions">
+              <span
+                className={`apply-sync-pill ${syncStatus === 'SUBSCRIBED' ? 'is-live' : 'is-polling'}`}
+                data-testid="applicant-sync-status"
+                title={syncStatus === 'SUBSCRIBED' ? 'ซิงก์ข้อมูลแบบเรียลไทม์พร้อมใช้งาน' : 'ซิงก์ข้อมูลอัตโนมัติ'}
+              >
+                {syncStatus === 'SUBSCRIBED' ? '● ซิงก์สดพร้อมใช้งาน' : '● ซิงก์ข้อมูลล่าสุด'}
+              </span>
+              <button
+                type="button"
+                className="apply-compact-btn"
+                onClick={handleSignOut}
+              >
+                <LogOut size={13} /> ออก
+              </button>
+            </div>
           </div>
         </header>
       ) : (
@@ -1290,7 +1544,7 @@ export default function ApplyApp() {
                       {party.slogan && <div style={{ color: '#52525b', fontSize: 14.5 }}>“{party.slogan}”</div>}
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <button type="button" className="btn-outline" onClick={loadMyState} disabled={busy}>
+                      <button type="button" className="btn-outline" onClick={() => loadMyState()} disabled={busy}>
                         <RefreshCw size={14} /> รีเฟรชสถานะ
                       </button>
                       {isLeader && isEditable && (
@@ -1375,8 +1629,9 @@ export default function ApplyApp() {
                           <tbody>
                             {members.map((m, idx) => {
                               const comp = getMemberCompleteness(m, minGpax);
+                              const isMemberReturned = m.member_status === 'revision_requested';
                               return (
-                                <tr key={m.id}>
+                                <tr key={m.id} className={isMemberReturned ? 'is-returned' : undefined}>
                                   <td style={{ whiteSpace: 'nowrap' }}>
                                     <strong>{idx + 1}</strong>
                                   </td>
@@ -1398,7 +1653,15 @@ export default function ApplyApp() {
                                   <td>
                                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                                       {REQUIRED_DOCS.map((doc) => {
+                                        const docStatus = m[doc.statusField] || 'pending';
                                         const hasDoc = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
+                                        if (docStatus === 'revision_requested') {
+                                          return (
+                                            <span key={doc.key} className="pill pill-rose">
+                                              ↩ {doc.shortLabel} (ตีกลับแล้ว)
+                                            </span>
+                                          );
+                                        }
                                         return (
                                           <span key={doc.key} className={`pill ${hasDoc ? 'pill-emerald' : 'pill-rose'}`}>
                                             {hasDoc ? '✓' : '✗'} {doc.shortLabel}
@@ -1414,9 +1677,13 @@ export default function ApplyApp() {
                                   </td>
                                   <td>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                                      <span className={`pill ${comp.submitted ? 'pill-emerald' : 'pill-amber'}`}>
-                                        {comp.submitted ? <><Lock size={12} /> ส่งใบสมัครแล้ว</> : 'กำลังกรอก'}
-                                      </span>
+                                      {isMemberReturned ? (
+                                        <span className="pill pill-rose">ปลดล็อกให้แก้ไข</span>
+                                      ) : (
+                                        <span className={`pill ${comp.submitted ? 'pill-emerald' : 'pill-amber'}`}>
+                                          {comp.submitted ? <><Lock size={12} /> ส่งใบสมัครแล้ว</> : 'กำลังกรอก'}
+                                        </span>
+                                      )}
                                       <StatusPill status={m.member_status} map={MEMBER_STATUS_META} />
                                     </div>
                                   </td>
@@ -1454,16 +1721,21 @@ export default function ApplyApp() {
                       <div className="apply-member-cards">
                         {members.map((m, idx) => {
                           const comp = getMemberCompleteness(m, minGpax);
+                          const isMemberReturned = m.member_status === 'revision_requested';
                           return (
-                            <div key={m.id} className="apply-member-card">
+                            <div key={m.id} className={`apply-member-card${isMemberReturned ? ' is-returned' : ''}`}>
                               <div className="apply-member-card-top">
                                 <div className="apply-member-card-rank">
                                   <span className="apply-member-num">#{idx + 1}</span>
                                 </div>
                                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                  <span className={`pill ${comp.submitted ? 'pill-emerald' : 'pill-amber'}`}>
-                                    {comp.submitted ? <><Lock size={11} /> ส่งแล้ว</> : 'กำลังกรอก'}
-                                  </span>
+                                  {isMemberReturned ? (
+                                    <span className="pill pill-rose">ปลดล็อกให้แก้ไข</span>
+                                  ) : (
+                                    <span className={`pill ${comp.submitted ? 'pill-emerald' : 'pill-amber'}`}>
+                                      {comp.submitted ? <><Lock size={11} /> ส่งแล้ว</> : 'กำลังกรอก'}
+                                    </span>
+                                  )}
                                   <StatusPill status={m.member_status} map={MEMBER_STATUS_META} />
                                 </div>
                               </div>
@@ -1490,7 +1762,15 @@ export default function ApplyApp() {
 
                               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 8 }}>
                                 {REQUIRED_DOCS.map((doc) => {
+                                  const docStatus = m[doc.statusField] || 'pending';
                                   const hasDoc = Boolean(m[doc.field]) || (doc.key === 'consent' && hasOnlineGuardianConsent(m));
+                                  if (docStatus === 'revision_requested') {
+                                    return (
+                                      <span key={doc.key} className="pill pill-rose">
+                                        ↩ {doc.shortLabel} (ตีกลับแล้ว)
+                                      </span>
+                                    );
+                                  }
                                   return (
                                     <span key={doc.key} className={`pill ${hasDoc ? 'pill-emerald' : 'pill-rose'}`}>
                                       {hasDoc ? '✓' : '✗'} {doc.shortLabel}
@@ -1548,7 +1828,10 @@ export default function ApplyApp() {
                               required
                               disabled={!isLeader || !isEditable}
                               value={partyForm.party_name}
-                              onChange={(e) => setPartyForm({ ...partyForm, party_name: e.target.value })}
+                              onChange={(e) => {
+                                partyFormDirtyRef.current = true;
+                                setPartyForm({ ...partyForm, party_name: e.target.value });
+                              }}
                             />
                           </div>
                           <div className="form-field">
@@ -1556,7 +1839,10 @@ export default function ApplyApp() {
                             <input
                               disabled={!isLeader || !isEditable}
                               value={partyForm.slogan}
-                              onChange={(e) => setPartyForm({ ...partyForm, slogan: e.target.value })}
+                              onChange={(e) => {
+                                partyFormDirtyRef.current = true;
+                                setPartyForm({ ...partyForm, slogan: e.target.value });
+                              }}
                             />
                           </div>
                           <div className="form-field full">
@@ -1565,7 +1851,10 @@ export default function ApplyApp() {
                               rows={3}
                               disabled={!isLeader || !isEditable}
                               value={partyForm.ideology}
-                              onChange={(e) => setPartyForm({ ...partyForm, ideology: e.target.value })}
+                              onChange={(e) => {
+                                partyFormDirtyRef.current = true;
+                                setPartyForm({ ...partyForm, ideology: e.target.value });
+                              }}
                             />
                           </div>
 
@@ -1577,7 +1866,10 @@ export default function ApplyApp() {
                                   type="button"
                                   className="btn-outline"
                                   style={{ padding: '6px 12px', fontSize: 13 }}
-                                  onClick={() => setPartyForm({ ...partyForm, policies: [...partyForm.policies, { title: '', detail: '' }] })}
+                                  onClick={() => {
+                                    partyFormDirtyRef.current = true;
+                                    setPartyForm({ ...partyForm, policies: [...partyForm.policies, { title: '', detail: '' }] });
+                                  }}
                                 >
                                   <Plus size={14} /> เพิ่มนโยบาย
                                 </button>
@@ -1593,6 +1885,7 @@ export default function ApplyApp() {
                                       disabled={!isLeader || !isEditable}
                                       value={pol.title}
                                       onChange={(e) => {
+                                        partyFormDirtyRef.current = true;
                                         const next = [...partyForm.policies];
                                         next[idx] = { ...next[idx], title: e.target.value };
                                         setPartyForm({ ...partyForm, policies: next });
@@ -1602,7 +1895,10 @@ export default function ApplyApp() {
                                       <button
                                         type="button"
                                         className="btn-danger-soft"
-                                        onClick={() => setPartyForm({ ...partyForm, policies: partyForm.policies.filter((_, i) => i !== idx) })}
+                                        onClick={() => {
+                                          partyFormDirtyRef.current = true;
+                                          setPartyForm({ ...partyForm, policies: partyForm.policies.filter((_, i) => i !== idx) });
+                                        }}
                                       >
                                         <Trash2 size={14} />
                                       </button>
@@ -1615,6 +1911,7 @@ export default function ApplyApp() {
                                     disabled={!isLeader || !isEditable}
                                     value={pol.detail}
                                     onChange={(e) => {
+                                      partyFormDirtyRef.current = true;
                                       const next = [...partyForm.policies];
                                       next[idx] = { ...next[idx], detail: e.target.value };
                                       setPartyForm({ ...partyForm, policies: next });
@@ -1641,6 +1938,59 @@ export default function ApplyApp() {
                 {/* ── TAB: MY 4-STEP APPLICATION WIZARD ── */}
                 {workspaceTab === 'me' && selfForm && myMember && liveMergedMember && (
                   <div ref={wizardTopRef} className="wizard-shell">
+                    {/* Prominent Revision Callout Banner when returned */}
+                    {isMyReturned && (
+                      <div className="apply-revision-banner" data-testid="applicant-revision-banner" role="alert">
+                        <div className="apply-revision-banner-head">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <AlertCircle size={20} color="#be123c" />
+                            <StatusPill status="revision_requested" map={MEMBER_STATUS_META} />
+                            <strong>ใบสมัครของคุณถูกตีกลับแล้ว</strong>
+                          </div>
+                          {canEditMyForm && (
+                            <span className="pill pill-amber">ปลดล็อกให้แก้ไขแล้ว</span>
+                          )}
+                        </div>
+                        <p className="apply-revision-summary">
+                          ใบสมัครของคุณถูกตีกลับแล้ว กรุณาแก้ไขข้อมูล/เอกสารที่ระบุ แล้วกดยืนยันและส่งใบสมัครใหม่อีกครั้ง
+                        </p>
+                        {myMember.review_note && (
+                          <div className="apply-revision-note">
+                            <strong>เหตุผลจากคณะกรรมการสภานักเรียน:</strong> {myMember.review_note}
+                          </div>
+                        )}
+                        {returnedDocKeys.length > 0 && (
+                          <div className="apply-revision-docs">
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#881337', marginBottom: 6 }}>
+                              รายการเอกสาร/ข้อมูลที่ถูกตีกลับ:
+                            </div>
+                            <div className="apply-revision-doc-list">
+                              {returnedDocKeys.map((docKey) => {
+                                const docMeta = REQUIRED_DOCS.find((d) => d.key === docKey);
+                                const targetStep = docKey === 'consent' ? 2 : 3;
+                                return (
+                                  <div key={docKey} className="apply-revision-doc-item">
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                      <StatusPill status="revision_requested" map={MEMBER_STATUS_META} />
+                                      <strong>{docMeta?.label || docKey}</strong>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn-outline"
+                                      style={{ padding: '5px 12px', fontSize: 12.5 }}
+                                      onClick={() => goToWizardStep(targetStep)}
+                                    >
+                                      {targetStep === 2 ? 'ไปแก้ไขขั้นที่ 2 (ลายเซ็นผู้ปกครอง)' : 'ไปอัปโหลดใหม่ขั้นที่ 3'}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* Locked Banner if already submitted */}
                     {isMyMemberLocked && (
                       <div className="wizard-locked-banner">
@@ -1649,7 +1999,7 @@ export default function ApplyApp() {
                           <div>
                             <strong>ยืนยันและส่งใบสมัครส่วนตัวเรียบร้อยแล้ว (ล็อกการแก้ไข)</strong>
                             <div style={{ fontSize: 12.5, opacity: 0.9 }}>
-                              ส่งเมื่อ {new Date(myMember.member_submitted_at).toLocaleString('th-TH')} • หากต้องแก้ไขข้อมูล กรุณารอ คณะกรรมการสภานักเรียน ส่งตีกลับสถานะ &ldquo;ขอแก้ไข&rdquo;
+                              ส่งเมื่อ {new Date(myMember.member_submitted_at).toLocaleString('th-TH')} • หากต้องแก้ไขข้อมูล กรุณารอ คณะกรรมการสภานักเรียน ส่งตีกลับสถานะ &ldquo;ตีกลับแล้ว&rdquo;
                             </div>
                           </div>
                         </div>
@@ -1664,7 +2014,7 @@ export default function ApplyApp() {
                       </div>
                     )}
 
-                    {myMember.review_note && (
+                    {!isMyReturned && myMember.review_note && (
                       <div className="notice-bar notice-error">
                         <span><strong>หมายเหตุจาก คณะกรรมการสภานักเรียน:</strong> {myMember.review_note}</span>
                       </div>
@@ -1695,8 +2045,8 @@ export default function ApplyApp() {
                       <div className="wizard-steps" role="tablist" aria-label="ขั้นตอนการสมัคร">
                         {[
                           { id: 1, title: 'ข้อมูลส่วนตัว', done: step1Done, locked: false },
-                          { id: 2, title: 'เซ็นชื่อ (นักเรียน+ผู้ปกครอง)', done: step2Done, locked: !step1Done },
-                          { id: 3, title: 'แนบเอกสาร (2 ฉบับ)', done: step3Done, locked: !step1Done || !step2Done },
+                          { id: 2, title: 'เซ็นชื่อ (นักเรียน+ผู้ปกครอง)', done: step2Done, locked: !step1Done && !isMyReturned },
+                          { id: 3, title: 'แนบเอกสาร (2 ฉบับ)', done: step3Done, locked: (!step1Done || !step2Done) && !isMyReturned },
                           { id: 4, title: 'ตรวจสอบและส่ง', done: step4Done, locked: !step1Done || !step2Done || !step3Done },
                         ].map((s) => (
                           <button
@@ -1909,11 +2259,16 @@ export default function ApplyApp() {
                                 <PenTool size={15} color="#6b21a8" />
                                 <strong>2. คำยินยอมและลายเซ็นผู้ปกครอง (ลงในใบสมัครหน้า ๑ โดยตรง)</strong>
                               </span>
-                              {hasOnlineGuardianConsent(liveMergedMember) ? (
-                                <span className="pill pill-emerald">✓ เซ็นอนุญาตครบแล้ว</span>
-                              ) : (
-                                <span className="pill pill-rose">ยังกรอก/เซ็นไม่ครบ</span>
-                              )}
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                {hasOnlineGuardianConsent(liveMergedMember) ? (
+                                  <span className="pill pill-emerald">✓ เซ็นอนุญาตครบแล้ว</span>
+                                ) : (
+                                  <span className="pill pill-rose">ยังกรอก/เซ็นไม่ครบ</span>
+                                )}
+                                {myMember.doc_consent_status && myMember.doc_consent_status !== 'pending' && (
+                                  <StatusPill status={myMember.doc_consent_status} map={MEMBER_STATUS_META} />
+                                )}
+                              </div>
                             </div>
                             <div className="form-grid" style={{ marginTop: 12 }}>
                               <div className="form-field full">
@@ -2017,8 +2372,9 @@ export default function ApplyApp() {
                             const path = myMember[doc.field];
                             const docStatus = myMember[doc.statusField] || 'pending';
                             const isUploading = uploadingKey === `${myMember.id}:${doc.key}`;
+                            const isReturnedDoc = docStatus === 'revision_requested';
                             return (
-                              <div key={doc.key} className="doc-box">
+                              <div key={doc.key} className={`doc-box${isReturnedDoc ? ' is-returned' : ''}`}>
                                 <div className="doc-box-head">
                                   <div>
                                     <div className="doc-box-title">{doc.label}</div>
@@ -2030,7 +2386,10 @@ export default function ApplyApp() {
                                       <StatusPill status={docStatus} map={MEMBER_STATUS_META} />
                                     </div>
                                   ) : (
-                                    <span className="pill pill-rose">ยังไม่ส่งเอกสาร</span>
+                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                      <span className="pill pill-rose">ยังไม่ส่งเอกสาร</span>
+                                      {isReturnedDoc && <StatusPill status={docStatus} map={MEMBER_STATUS_META} />}
+                                    </div>
                                   )}
                                 </div>
 
@@ -2044,7 +2403,11 @@ export default function ApplyApp() {
                                           accept="image/jpeg,image/png,image/webp,application/pdf"
                                           style={{ display: 'none' }}
                                           disabled={isUploading}
-                                          onChange={(e) => handleDocUpload(myMember.id, doc.key, e.target.files?.[0])}
+                                          onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = '';
+                                            if (file) handleDocUpload(myMember.id, doc.key, file);
+                                          }}
                                         />
                                       </label>
                                       <label className="btn-outline" style={{ cursor: 'pointer' }}>
@@ -2055,7 +2418,11 @@ export default function ApplyApp() {
                                           capture="environment"
                                           style={{ display: 'none' }}
                                           disabled={isUploading}
-                                          onChange={(e) => handleDocUpload(myMember.id, doc.key, e.target.files?.[0])}
+                                          onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            e.target.value = '';
+                                            if (file) handleDocUpload(myMember.id, doc.key, file);
+                                          }}
                                         />
                                       </label>
                                     </>
@@ -2077,9 +2444,12 @@ export default function ApplyApp() {
                     {wizardStep === 4 && (
                       <div className="wizard-stack">
                         <section className="apply-card">
-                          <h3 className="apply-card-title">
-                            <ShieldCheck size={18} /> ขั้นที่ 4: ตรวจสอบใบสมัครฉบับเต็มและกดส่ง
-                          </h3>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                            <h3 className="apply-card-title" style={{ margin: 0 }}>
+                              <ShieldCheck size={18} /> ขั้นที่ 4: ตรวจสอบใบสมัครฉบับเต็มและกดส่ง
+                            </h3>
+                            <StatusPill status={myMember.member_status} map={MEMBER_STATUS_META} />
+                          </div>
                           <p className="apply-card-sub">
                             ตรวจสอบความถูกต้องของข้อมูล รูปถ่าย และลายเซ็นบนแบบฟอร์มจริงด้านล่างก่อนกด &ldquo;ยืนยันและส่งใบสมัครของฉัน&rdquo;
                           </p>
@@ -2648,9 +3018,12 @@ export default function ApplyApp() {
       {viewingMember && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setViewingMemberId(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10 }}>
               <div>
-                <h3 style={{ margin: 0, color: '#2d1046' }}>ข้อมูลสมาชิกพรรค (ดูอย่างเดียว)</h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <h3 style={{ margin: 0, color: '#2d1046' }}>ข้อมูลสมาชิกพรรค (ดูอย่างเดียว)</h3>
+                  <StatusPill status={viewingMember.member_status} map={MEMBER_STATUS_META} />
+                </div>
                 <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>
                   สมาชิกแต่ละคนต้องกรอกข้อมูลและอัปโหลดเอกสารด้วยบัญชีของตนเองเท่านั้น
                 </div>
@@ -2659,6 +3032,12 @@ export default function ApplyApp() {
                 <X size={20} />
               </button>
             </div>
+
+            {viewingMember.review_note && (
+              <div className="notice-bar notice-error" style={{ marginBottom: 12 }}>
+                <span><strong>เหตุผล/หมายเหตุจากคณะกรรมการสภานักเรียน:</strong> {viewingMember.review_note}</span>
+              </div>
+            )}
 
             <div className="form-grid">
               <div className="form-field">
@@ -2712,6 +3091,8 @@ export default function ApplyApp() {
                   {REQUIRED_DOCS.map((doc) => {
                     const onlineConsent = hasOnlineGuardianConsent(viewingMember);
                     const path = viewingMember[doc.field] || '';
+                    const docStatus = viewingMember[doc.statusField] || 'pending';
+                    const isReturnedDoc = docStatus === 'revision_requested';
                     const isConsentOnline = doc.key === 'consent' && !path && onlineConsent;
                     const isUploaded = Boolean(path) || isConsentOnline;
                     const ext = path ? path.split('.').pop()?.toUpperCase() : '';
@@ -2726,8 +3107,8 @@ export default function ApplyApp() {
                           flexWrap: 'wrap',
                           padding: '10px 12px',
                           borderRadius: 12,
-                          border: `1px solid ${isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
-                          background: isUploaded ? '#f0fdf4' : '#f8fafc',
+                          border: `1px solid ${isReturnedDoc ? '#fda4af' : isUploaded ? '#bbf7d0' : '#e2e8f0'}`,
+                          background: isReturnedDoc ? '#fff1f2' : isUploaded ? '#f0fdf4' : '#f8fafc',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -2757,6 +3138,7 @@ export default function ApplyApp() {
                               ยังไม่อัปโหลด
                             </span>
                           )}
+                          <StatusPill status={docStatus} map={MEMBER_STATUS_META} />
                         </div>
 
                         {path && (

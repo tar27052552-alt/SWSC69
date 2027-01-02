@@ -91,10 +91,29 @@ async function sendRecruitmentEmail(params: { to: string; subject: string; htmlB
         htmlBody: params.htmlBody,
       }),
     });
+    const rawText = await res.text().catch(() => '');
     if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.warn('Recruitment mailer HTTP error:', res.status, errText);
+      console.warn('Recruitment mailer HTTP error:', res.status, rawText.slice(0, 300));
       return { sent: false, error: `HTTP ${res.status}` };
+    }
+    const trimmed = rawText.trim();
+    if (trimmed.startsWith('<')) {
+      console.warn('Recruitment mailer HTML error:', res.status, trimmed.slice(0, 200));
+      return { sent: false, error: 'ระบบส่งเมลตอบกลับผิดพลาด (HTML)' };
+    }
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.ok === false || parsed.success === false || parsed.status === 'error' || Boolean(parsed.error)) {
+            const msg = String(parsed.error || parsed.message || 'ส่งอีเมลไม่สำเร็จ').slice(0, 200);
+            console.warn('Recruitment mailer JSON error:', msg);
+            return { sent: false, error: msg };
+          }
+        }
+      } catch {
+        // Non-JSON, non-HTML 2xx response — treat as accepted
+      }
     }
     return { sent: true };
   } catch (err) {
@@ -103,6 +122,70 @@ async function sendRecruitmentEmail(params: { to: string; subject: string; htmlB
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function broadcastRecruitmentChange(params: {
+  senderId?: string;
+  scope: 'member' | 'party' | 'settings' | 'all';
+  action: string;
+  partyId?: string | null;
+  memberId?: string | null;
+}): Promise<void> {
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim().replace(/\/+$/, '');
+  const serviceKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  if (!supabaseUrl || !serviceKey) return;
+
+  const payload = {
+    eventId: crypto.randomUUID(),
+    senderId: String(params.senderId || '').trim() || 'server',
+    scope: params.scope,
+    action: params.action,
+    partyId: params.partyId ?? null,
+    memberId: params.memberId ?? null,
+    ts: Date.now(),
+  };
+
+  const runBroadcast = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          messages: [
+            {
+              topic: 'recruitment-live-2570',
+              event: 'recruitment_changed',
+              payload,
+              private: false,
+            },
+          ],
+        }),
+      });
+    } catch {
+      // Non-blocking best-effort broadcast
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const promise = runBroadcast().catch(() => {});
+  try {
+    const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (rt && typeof rt.waitUntil === 'function') {
+      rt.waitUntil(promise);
+      return;
+    }
+  } catch {
+    // Ignore missing EdgeRuntime
+  }
+  await promise;
 }
 
 function sanitizeSignatureData(raw: unknown): string | null {
@@ -198,9 +281,57 @@ function resolvePrefixByAge(prefix: string, birthDate?: string | null): string {
   return clean;
 }
 
+function thaiToArabicDigits(raw: unknown): string {
+  return String(raw ?? '').replace(/[๐-๙]/g, (ch) => String(ch.charCodeAt(0) - 0x0e50));
+}
+
+function extractFirstJsonObject(raw: string): string {
+  let cleaned = String(raw || '').trim();
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const start = cleaned.indexOf('{');
+  if (start === -1) return cleaned;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inString) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          return cleaned.slice(start, i + 1);
+        }
+      }
+    }
+  }
+  return cleaned.slice(start);
+}
+
+function stripAiWarningTags(raw: unknown): string {
+  return String(raw ?? '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\[AI เตือน:[^\]]*\]$/.test(line.trim()))
+    .join('\n')
+    .replace(/\[AI เตือน:[^\]]*\]/g, '')
+    .trim();
+}
+
 function doesNameMatch(expectedFullName: string, foundName: string, expectedStudentId: string, foundStudentId: string): boolean {
-  const cleanExpId = String(expectedStudentId || '').trim();
-  const cleanFoundId = String(foundStudentId || '').replace(/\D/g, '').trim();
+  const cleanExpId = thaiToArabicDigits(expectedStudentId).replace(/\D/g, '').trim();
+  const cleanFoundId = thaiToArabicDigits(foundStudentId).replace(/\D/g, '').trim();
   if (cleanExpId && cleanFoundId && cleanExpId === cleanFoundId) return true;
 
   const exp = normalizeThaiName(expectedFullName);
@@ -254,7 +385,7 @@ async function verifyDocumentWithGemini(params: {
 - detected_doc_type: ระบุสั้นๆ เป็นภาษาไทยว่าเอกสารนี้คืออะไร
 - student_name_found: ชื่อ-นามสกุลนักเรียนที่ปรากฏในเอกสาร (ถ้าไม่พบให้เว้นว่าง "")
 - student_id_found: เลขประจำตัวนักเรียนที่ปรากฏในเอกสาร เช่น 33000 (ถ้าไม่พบให้เว้นว่าง "")
-- gpax_found: ตัวเลขเกรดเฉลี่ย (GPA หรือ GPAX) เป็นข้อความ เช่น "3.97" (ถ้าอ่านไม่ได้ให้เว้นว่าง "")
+- gpax_found: ตัวเลข "เกรดเฉลี่ยสะสมรวม (GPAX)" เท่านั้น หากเอกสารมีทั้งเกรดเฉลี่ยประจำภาคเรียน (GPA) และเกรดเฉลี่ยสะสมรวม (GPAX) ให้เลือกใช้ค่าเกรดเฉลี่ยสะสมรวม (GPAX) เสมอ ตอบเป็นข้อความตัวเลขอารบิก เช่น "3.97" (ถ้าอ่านไม่ได้ให้เว้นว่าง "")
 - conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ถ้ามี (ถ้าไม่มีให้เว้นว่าง "")
 - reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`
     : `คุณคือระบบตรวจสอบเอกสารรับสมัครสภานักเรียน โรงเรียนสรรพวิทยาคม
@@ -270,60 +401,66 @@ async function verifyDocumentWithGemini(params: {
 - conduct_result_found: ผลการประเมินคุณลักษณะอันพึงประสงค์ เช่น "3 = ดีเยี่ยม" หรือ "ผ่าน" (ถ้าไม่พบให้เว้นว่าง "")
 - reason_th: อธิบายสั้นๆ 1 ประโยคเป็นภาษาไทย`;
 
-  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-helium'];
   const fileBase64 = bytesToBase64(fileBytes);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 24000);
   try {
     let payload: Record<string, unknown> | null = null;
     for (const modelName of modelsToTry) {
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: modelName,
-          store: false,
-          input: [
-            { type: 'text', text: promptText },
-            {
-              type: isPdf ? 'document' : 'image',
-              data: fileBase64,
-              mime_type: mimeType,
-            },
-          ],
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                readable: { type: 'boolean' },
-                is_valid_doc_type: { type: 'boolean' },
-                detected_doc_type: { type: 'string' },
-                student_name_found: { type: 'string' },
-                student_id_found: { type: 'string' },
-                gpax_found: { type: 'string' },
-                conduct_result_found: { type: 'string' },
-                reason_th: { type: 'string' },
-              },
-              required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'gpax_found', 'reason_th'],
-            },
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
           },
-        }),
-      });
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: modelName,
+            store: false,
+            input: [
+              { type: 'text', text: promptText },
+              {
+                type: isPdf ? 'document' : 'image',
+                data: fileBase64,
+                mime_type: mimeType,
+              },
+            ],
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  readable: { type: 'boolean' },
+                  is_valid_doc_type: { type: 'boolean' },
+                  detected_doc_type: { type: 'string' },
+                  student_name_found: { type: 'string' },
+                  student_id_found: { type: 'string' },
+                  gpax_found: { type: 'string' },
+                  conduct_result_found: { type: 'string' },
+                  reason_th: { type: 'string' },
+                },
+                required: ['readable', 'is_valid_doc_type', 'detected_doc_type', 'student_name_found', 'student_id_found', 'gpax_found', 'reason_th'],
+              },
+            },
+          }),
+        });
 
-      if (res.ok) {
-        payload = await res.json();
-        break;
+        if (res.ok) {
+          payload = await res.json();
+          break;
+        }
+        const errBody = await res.text().catch(() => '');
+        console.warn(`Gemini verify HTTP error (${modelName}):`, res.status, errBody.slice(0, 400));
+        // Retry next model on 503/429/404/500
+        if (![429, 500, 502, 503, 504, 404].includes(res.status)) break;
+      } catch (modelErr) {
+        console.warn(`Gemini verify attempt failed (${modelName}):`, modelErr);
+      } finally {
+        clearTimeout(timer);
       }
-      const errBody = await res.text().catch(() => '');
-      console.warn(`Gemini verify HTTP error (${modelName}):`, res.status, errBody.slice(0, 400));
-      // Retry next model on 503/429/404/500
-      if (![429, 500, 502, 503, 504, 404].includes(res.status)) break;
     }
 
     if (!payload) {
@@ -354,13 +491,24 @@ async function verifyDocumentWithGemini(params: {
       };
     }
 
-    const parsed = JSON.parse(textOut);
-    const rawGpaxStr = String(parsed.gpax_found ?? '').replace(/[^\d.]/g, '').trim();
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(extractFirstJsonObject(textOut)) as Record<string, unknown>;
+    } catch (parseErr) {
+      console.warn('Gemini JSON parse error:', parseErr, textOut.slice(0, 300));
+      return {
+        passed: true,
+        status: 'warning',
+        message: 'อัปโหลดเอกสารแล้ว (ระบบ AI ตอบกลับไม่สมบูรณ์ — รอคณะกรรมการตรวจด้วยตนเอง)',
+      };
+    }
+    const normalizedStudentIdFound = thaiToArabicDigits(parsed.student_id_found || '').trim();
+    const rawGpaxStr = thaiToArabicDigits(parsed.gpax_found ?? '').replace(/[^\d.]/g, '').trim();
     const parsedGpaxNum = rawGpaxStr ? Number(rawGpaxStr) : null;
     const extracted = {
       detected_doc_type: String(parsed.detected_doc_type || '').trim(),
       student_name_found: String(parsed.student_name_found || '').trim(),
-      student_id_found: String(parsed.student_id_found || '').trim(),
+      student_id_found: normalizedStudentIdFound,
       gpax_found: parsedGpaxNum !== null && Number.isFinite(parsedGpaxNum) && parsedGpaxNum >= 0 && parsedGpaxNum <= 4 ? parsedGpaxNum : null,
       conduct_result_found: String(parsed.conduct_result_found || '').trim(),
     };
@@ -446,8 +594,6 @@ async function verifyDocumentWithGemini(params: {
       status: 'warning',
       message: 'อัปโหลดเอกสารแล้ว (ระบบตรวจเอกสารอัตโนมัติไม่ว่างชั่วคราว — รอคณะกรรมการตรวจด้วยตนเอง)',
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -653,6 +799,7 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || '');
+    const clientSyncId = String(body?.clientSyncId || '').trim() || 'server';
     const admin = getAdminClient();
     const settings = await getSettings(admin);
     const domain = String(settings.allowed_email_domain || 'sappha.ac.th').toLowerCase();
@@ -793,26 +940,48 @@ Deno.serve(async (req) => {
           .select('*')
           .single();
         if (error) throw error;
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'settings',
+          action: 'admin_update_settings',
+          partyId: null,
+          memberId: null,
+        });
         return jsonResponse({ settings: updated });
       }
 
       if (action === 'admin_review_member') {
         if (!isUuid(body.memberId)) return fail('รหัสสมาชิกไม่ถูกต้อง');
+        const { data: existingMember, error: exErr } = await admin
+          .from('recruitment_members')
+          .select('*')
+          .eq('id', body.memberId)
+          .eq('academic_year', ACADEMIC_YEAR)
+          .maybeSingle();
+        if (exErr) throw exErr;
+        if (!existingMember) return fail('ไม่พบข้อมูลผู้สมัคร', 404);
+
         const allowed = new Set(['pending', 'approved', 'revision_requested']);
-        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        const nowIso = new Date().toISOString();
+        const patch: Record<string, unknown> = { updated_at: nowIso };
         if (allowed.has(body.doc_grade_status)) patch.doc_grade_status = body.doc_grade_status;
         if (allowed.has(body.doc_conduct_status)) patch.doc_conduct_status = body.doc_conduct_status;
         if (allowed.has(body.doc_consent_status)) patch.doc_consent_status = body.doc_consent_status;
         if (allowed.has(body.member_status)) patch.member_status = body.member_status;
-        if (
-          patch.member_status === 'revision_requested'
+
+        const isRevision = patch.member_status === 'revision_requested'
           || patch.doc_grade_status === 'revision_requested'
           || patch.doc_conduct_status === 'revision_requested'
-          || patch.doc_consent_status === 'revision_requested'
-        ) {
+          || patch.doc_consent_status === 'revision_requested';
+        if (isRevision) {
+          patch.member_status = 'revision_requested';
           patch.member_submitted_at = null;
         }
-        if (typeof body.review_note === 'string') patch.review_note = body.review_note.trim().slice(0, 1000);
+
+        if (typeof body.review_note === 'string') {
+          patch.review_note = stripAiWarningTags(body.review_note).slice(0, 1000);
+        }
+
         if (body.clause14_checks && typeof body.clause14_checks === 'object' && !Array.isArray(body.clause14_checks)) {
           const validKeys = new Set(['1', '2', '3', '4', '5', '6', '7', '8', 'overall']);
           const validVals = new Set(['pass', 'fail', '']);
@@ -826,6 +995,27 @@ Deno.serve(async (req) => {
           patch.clause14_checks = cleanChecks;
         }
 
+        const isApproved = patch.member_status === 'approved' && !isRevision;
+        if (isApproved) {
+          if (patch.review_note === undefined && existingMember.review_note) {
+            const cleanedNote = stripAiWarningTags(existingMember.review_note).slice(0, 1000);
+            if (cleanedNote !== existingMember.review_note) {
+              patch.review_note = cleanedNote;
+            }
+          }
+          const hasGrade = Boolean(existingMember.doc_grade_path);
+          const hasConduct = Boolean(existingMember.doc_conduct_path);
+          const hasConsent = Boolean(existingMember.doc_consent_path)
+            || Boolean(existingMember.guardian_signature_data && String(existingMember.guardian_name || '').trim() && String(existingMember.guardian_phone || '').trim());
+
+          const effGrade = String(patch.doc_grade_status ?? existingMember.doc_grade_status ?? 'pending');
+          const effConduct = String(patch.doc_conduct_status ?? existingMember.doc_conduct_status ?? 'pending');
+          const effConsent = String(patch.doc_consent_status ?? existingMember.doc_consent_status ?? 'pending');
+          if (effGrade === 'revision_requested') patch.doc_grade_status = hasGrade ? 'approved' : 'pending';
+          if (effConduct === 'revision_requested') patch.doc_conduct_status = hasConduct ? 'approved' : 'pending';
+          if (effConsent === 'revision_requested') patch.doc_consent_status = hasConsent ? 'approved' : 'pending';
+        }
+
         const { data: updated, error } = await admin
           .from('recruitment_members')
           .update(patch)
@@ -834,11 +1024,30 @@ Deno.serve(async (req) => {
           .single();
         if (error) throw error;
 
-        const isRevision = patch.member_status === 'revision_requested'
-          || patch.doc_grade_status === 'revision_requested'
-          || patch.doc_conduct_status === 'revision_requested'
-          || patch.doc_consent_status === 'revision_requested';
-        const isApproved = patch.member_status === 'approved';
+        const { data: currentParty, error: partyFetchErr } = await admin
+          .from('recruitment_parties')
+          .select('*')
+          .eq('id', updated.party_id)
+          .maybeSingle();
+        if (partyFetchErr) throw partyFetchErr;
+
+        let responseParty = currentParty || null;
+        let partyWasUnlocked = false;
+        if (isRevision && currentParty && (currentParty.status === 'submitted' || currentParty.status === 'approved')) {
+          const { data: unlockedParty, error: partyUpdErr } = await admin
+            .from('recruitment_parties')
+            .update({
+              status: 'revision_requested',
+              updated_at: nowIso,
+            })
+            .eq('id', currentParty.id)
+            .select('*')
+            .single();
+          if (partyUpdErr) throw partyUpdErr;
+          responseParty = unlockedParty;
+          partyWasUnlocked = true;
+        }
+
         let emailResult: { sent: boolean; error?: string } = { sent: false };
         if (updated?.email && (isRevision || isApproved)) {
           const memberDisplayName = `${updated.prefix || ''}${updated.full_name || ''}`.trim() || updated.email;
@@ -888,8 +1097,16 @@ Deno.serve(async (req) => {
             });
           }
         }
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: partyWasUnlocked ? 'all' : 'member',
+          action: 'admin_review_member',
+          partyId: updated.party_id,
+          memberId: updated.id,
+        });
         return jsonResponse({
           member: updated,
+          party: responseParty,
           email_sent: emailResult.sent,
           email_to: updated?.email || '',
           email_error: emailResult.error || null,
@@ -927,8 +1144,14 @@ Deno.serve(async (req) => {
         if (error) throw error;
 
         const newlyApproved = (updated || []).filter((m) => m.email && !alreadyApproved.has(m.id));
+        const emailSummary = {
+          attempted: newlyApproved.length,
+          sent: 0,
+          failed: 0,
+          errors: [] as Array<{ email: string; error: string }>,
+        };
         if (newlyApproved.length > 0) {
-          await Promise.allSettled(
+          const emailResults = await Promise.allSettled(
             newlyApproved.map((m) => {
               const memberDisplayName = `${m.prefix || ''}${m.full_name || ''}`.trim() || m.email;
               return sendRecruitmentEmail({
@@ -947,8 +1170,27 @@ Deno.serve(async (req) => {
               });
             }),
           );
+          emailResults.forEach((res, idx) => {
+            const recipientEmail = String(newlyApproved[idx]?.email || '');
+            if (res.status === 'fulfilled' && res.value.sent) {
+              emailSummary.sent += 1;
+            } else {
+              emailSummary.failed += 1;
+              const errMsg = res.status === 'fulfilled'
+                ? (res.value.error || 'ส่งอีเมลไม่สำเร็จ')
+                : (res.reason instanceof Error ? res.reason.message : 'ส่งอีเมลไม่สำเร็จ');
+              emailSummary.errors.push({ email: recipientEmail, error: errMsg });
+            }
+          });
         }
-        return jsonResponse({ members: updated || [] });
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'member',
+          action: 'admin_bulk_approve_members',
+          partyId: body.partyId,
+          memberId: null,
+        });
+        return jsonResponse({ members: updated || [], email_summary: emailSummary });
       }
 
       if (action === 'admin_review_party') {
@@ -974,6 +1216,13 @@ Deno.serve(async (req) => {
           .single();
         if (error) throw error;
 
+        const emailSummary = {
+          attempted: 0,
+          sent: 0,
+          failed: 0,
+          errors: [] as Array<{ email: string; error: string }>,
+        };
+
         if (updated && ['approved', 'revision_requested', 'rejected'].includes(updated.status)) {
           const partyLabel = updated.party_name || 'พรรคของคุณ';
           if (updated.status === 'approved') {
@@ -992,7 +1241,8 @@ Deno.serve(async (req) => {
                   .map((r) => [String(r.email).toLowerCase(), r]),
               ).values(),
             );
-            await Promise.allSettled(
+            emailSummary.attempted = recipients.length;
+            const emailResults = await Promise.allSettled(
               recipients.map((r) => {
                 const displayName = `${r.prefix || ''}${r.full_name || ''}`.trim() || r.email;
                 return sendRecruitmentEmail({
@@ -1013,9 +1263,22 @@ Deno.serve(async (req) => {
                 });
               }),
             );
+            emailResults.forEach((res, idx) => {
+              const recipientEmail = String(recipients[idx]?.email || '');
+              if (res.status === 'fulfilled' && res.value.sent) {
+                emailSummary.sent += 1;
+              } else {
+                emailSummary.failed += 1;
+                const errMsg = res.status === 'fulfilled'
+                  ? (res.value.error || 'ส่งอีเมลไม่สำเร็จ')
+                  : (res.reason instanceof Error ? res.reason.message : 'ส่งอีเมลไม่สำเร็จ');
+                emailSummary.errors.push({ email: recipientEmail, error: errMsg });
+              }
+            });
           } else if (updated.leader_email) {
             const isRev = updated.status === 'revision_requested';
-            await sendRecruitmentEmail({
+            emailSummary.attempted = 1;
+            const res = await sendRecruitmentEmail({
               to: updated.leader_email,
               subject: isRev
                 ? `[SWSC] แจ้งตีกลับใบสมัครพรรค "${partyLabel}" เพื่อแก้ไข`
@@ -1036,9 +1299,22 @@ Deno.serve(async (req) => {
                 ctaUrl: APPLY_PORTAL_URL,
               }),
             });
+            if (res.sent) {
+              emailSummary.sent = 1;
+            } else {
+              emailSummary.failed = 1;
+              emailSummary.errors.push({ email: String(updated.leader_email), error: res.error || 'ส่งอีเมลไม่สำเร็จ' });
+            }
           }
         }
-        return jsonResponse({ party: updated });
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'party',
+          action: 'admin_review_party',
+          partyId: body.partyId,
+          memberId: null,
+        });
+        return jsonResponse({ party: updated, email_summary: emailSummary });
       }
 
       if (action === 'admin_delete_party') {
@@ -1059,6 +1335,13 @@ Deno.serve(async (req) => {
           .eq('id', body.partyId)
           .eq('academic_year', ACADEMIC_YEAR);
         if (error) throw error;
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'all',
+          action: 'admin_delete_party',
+          partyId: body.partyId,
+          memberId: null,
+        });
         return jsonResponse({ deleted: true, partyId: body.partyId });
       }
 
@@ -1158,6 +1441,14 @@ Deno.serve(async (req) => {
             .eq('student_id', existing.student_id);
         }
 
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'member',
+          action: 'admin_update_member',
+          partyId: updated.party_id,
+          memberId: updated.id,
+        });
+
         return jsonResponse({ member: updated });
       }
 
@@ -1249,6 +1540,14 @@ Deno.serve(async (req) => {
           const { data: urlData } = await admin.storage.from(BUCKET).createSignedUrl(path, 300);
           signedUrl = urlData?.signedUrl || null;
         }
+
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'member',
+          action: 'admin_attach_member_file',
+          partyId: updated.party_id,
+          memberId: updated.id,
+        });
 
         return jsonResponse({ member: updated, photo, signedUrl });
       }
@@ -1401,7 +1700,7 @@ Deno.serve(async (req) => {
       if (pErr) throw pErr;
 
       // Strictly lock leader identity fields from official M.4 roster
-      const { error: mErr } = await admin.from('recruitment_members').insert({
+      const { data: createdLeader, error: mErr } = await admin.from('recruitment_members').insert({
         party_id: party.id,
         academic_year: ACADEMIC_YEAR,
         auth_user_id: callerUser.id,
@@ -1414,11 +1713,18 @@ Deno.serve(async (req) => {
         position_key: 'president',
         position_label: POSITION_MAP.president.label,
         is_leader: true,
-      });
+      }).select('id').single();
       if (mErr) {
         await admin.from('recruitment_parties').delete().eq('id', party.id);
         throw mErr;
       }
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'party',
+        action: 'create_party',
+        partyId: party.id,
+        memberId: createdLeader?.id || null,
+      });
       return jsonResponse(await loadMyState(), 201);
     }
 
@@ -1451,7 +1757,7 @@ Deno.serve(async (req) => {
 
       const posKey = POSITION_MAP[String(body.position_key || '')] ? String(body.position_key) : 'academic';
 
-      const { error: mErr } = await admin.from('recruitment_members').insert({
+      const { data: joinedMember, error: mErr } = await admin.from('recruitment_members').insert({
         party_id: party.id,
         academic_year: ACADEMIC_YEAR,
         auth_user_id: callerUser.id,
@@ -1464,8 +1770,15 @@ Deno.serve(async (req) => {
         position_key: posKey,
         position_label: POSITION_MAP[posKey].label,
         is_leader: false,
-      });
+      }).select('id').single();
       if (mErr) throw mErr;
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'member',
+        action: 'join_party',
+        partyId: party.id,
+        memberId: joinedMember?.id || null,
+      });
       return jsonResponse(await loadMyState(), 201);
     }
 
@@ -1508,6 +1821,13 @@ Deno.serve(async (req) => {
         })
         .eq('id', myParty.id);
       if (error) throw error;
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'party',
+        action: 'update_party',
+        partyId: myParty.id,
+        memberId: null,
+      });
       return jsonResponse(await loadMyState());
     }
 
@@ -1533,6 +1853,13 @@ Deno.serve(async (req) => {
         .delete()
         .eq('id', myParty.id);
       if (error) throw error;
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'all',
+        action: 'delete_party',
+        partyId: myParty.id,
+        memberId: null,
+      });
       return jsonResponse(await loadMyState());
     }
 
@@ -1629,32 +1956,57 @@ Deno.serve(async (req) => {
         } else if (body.guardian_signature_data === '') {
           patch.guardian_consent_signed_at = null;
         }
+        const prevPathsToRemove: string[] = [];
         if (typeof body.doc_grade_path === 'string') {
           if (!isValidMemberStoragePath(body.doc_grade_path, myParty.id, target.id)) {
             return fail('เส้นทางไฟล์ใบแสดงผลการเรียนไม่ถูกต้อง', 403);
           }
-          patch.doc_grade_path = body.doc_grade_path.trim() || null;
-          if (patch.doc_grade_path !== target.doc_grade_path) patch.doc_grade_status = 'pending';
+          const nextPath = body.doc_grade_path.trim() || null;
+          if (nextPath !== (target.doc_grade_path || null)) {
+            if (target.doc_grade_path && isValidMemberStoragePath(target.doc_grade_path, myParty.id, target.id)) {
+              prevPathsToRemove.push(target.doc_grade_path);
+            }
+            patch.doc_grade_status = 'pending';
+          }
+          patch.doc_grade_path = nextPath;
         }
         if (typeof body.doc_conduct_path === 'string') {
           if (!isValidMemberStoragePath(body.doc_conduct_path, myParty.id, target.id)) {
             return fail('เส้นทางไฟล์หลักฐานคุณลักษณะฯ ไม่ถูกต้อง', 403);
           }
-          patch.doc_conduct_path = body.doc_conduct_path.trim() || null;
-          if (patch.doc_conduct_path !== target.doc_conduct_path) patch.doc_conduct_status = 'pending';
+          const nextPath = body.doc_conduct_path.trim() || null;
+          if (nextPath !== (target.doc_conduct_path || null)) {
+            if (target.doc_conduct_path && isValidMemberStoragePath(target.doc_conduct_path, myParty.id, target.id)) {
+              prevPathsToRemove.push(target.doc_conduct_path);
+            }
+            patch.doc_conduct_status = 'pending';
+          }
+          patch.doc_conduct_path = nextPath;
         }
         if (typeof body.doc_consent_path === 'string') {
           if (!isValidMemberStoragePath(body.doc_consent_path, myParty.id, target.id)) {
             return fail('เส้นทางไฟล์หนังสือยินยอมผู้ปกครองไม่ถูกต้อง', 403);
           }
-          patch.doc_consent_path = body.doc_consent_path.trim() || null;
-          if (patch.doc_consent_path !== target.doc_consent_path) patch.doc_consent_status = 'pending';
+          const nextPath = body.doc_consent_path.trim() || null;
+          if (nextPath !== (target.doc_consent_path || null)) {
+            if (target.doc_consent_path && isValidMemberStoragePath(target.doc_consent_path, myParty.id, target.id)) {
+              prevPathsToRemove.push(target.doc_consent_path);
+            }
+            patch.doc_consent_status = 'pending';
+          }
+          patch.doc_consent_path = nextPath;
+        }
+        if (target.review_note && String(target.review_note).includes('[AI เตือน:')) {
+          patch.review_note = stripAiWarningTags(target.review_note);
         }
 
         const { error } = await admin.from('recruitment_members').update(patch).eq('id', target.id);
         if (error) {
           if (error.code === '23505') return fail('เลขประจำตัวนักเรียนหรืออีเมลนี้ถูกใช้ในพรรคอื่นแล้ว', 409);
           throw error;
+        }
+        if (prevPathsToRemove.length > 0) {
+          await admin.storage.from(BUCKET).remove(prevPathsToRemove).catch(() => {});
         }
         if (
           lockedIdentity?.student_id &&
@@ -1667,6 +2019,13 @@ Deno.serve(async (req) => {
             .eq('academic_year', ACADEMIC_YEAR)
             .eq('student_id', lockedIdentity.student_id);
         }
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'member',
+          action: 'upsert_member',
+          partyId: myParty.id,
+          memberId: target.id,
+        });
         return jsonResponse(await loadMyState());
       } else {
         // Leader pre-adding a new member by @sappha.ac.th email
@@ -1697,7 +2056,7 @@ Deno.serve(async (req) => {
           return fail('อีเมลหรือเลขประจำตัวนักเรียนนี้ไม่อยู่ในรายชื่อนักเรียนชั้น ม.4 ไม่สามารถเพิ่มเข้าพรรคได้', 403);
         }
         const birthDateVal = body.birth_date ? String(body.birth_date).trim().slice(0, 10) : null;
-        const { error } = await admin.from('recruitment_members').insert({
+        const { data: insertedMember, error } = await admin.from('recruitment_members').insert({
           party_id: myParty.id,
           academic_year: ACADEMIC_YEAR,
           email: newEmail,
@@ -1719,11 +2078,18 @@ Deno.serve(async (req) => {
           position_key: newPosKey,
           position_label: POSITION_MAP[newPosKey].label,
           is_leader: false,
-        });
+        }).select('id').single();
         if (error) {
           if (error.code === '23505') return fail('อีเมลหรือเลขประจำตัวนักเรียนนี้สังกัดพรรคอื่นอยู่แล้ว', 409);
           throw error;
         }
+        await broadcastRecruitmentChange({
+          senderId: clientSyncId,
+          scope: 'member',
+          action: 'upsert_member',
+          partyId: myParty.id,
+          memberId: insertedMember?.id || null,
+        });
         return jsonResponse(await loadMyState(), 201);
       }
     }
@@ -1742,6 +2108,13 @@ Deno.serve(async (req) => {
         .eq('id', targetId)
         .eq('party_id', myParty.id);
       if (error) throw error;
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'member',
+        action: 'remove_member',
+        partyId: myParty.id,
+        memberId: targetId,
+      });
       return jsonResponse(await loadMyState());
     }
 
@@ -1778,7 +2151,7 @@ Deno.serve(async (req) => {
       const targetId = String(body.memberId || existingMember.id);
       const docType = String(body.docType || '');
       const path = String(body.path || '').trim();
-      if (!isUuid(targetId) || !['grade', 'conduct'].includes(docType)) {
+      if (!isUuid(targetId) || !['grade', 'conduct', 'consent'].includes(docType)) {
         return fail('ประเภทเอกสารสำหรับตรวจสอบไม่ถูกต้อง');
       }
       if (targetId !== existingMember.id) {
@@ -1790,7 +2163,7 @@ Deno.serve(async (req) => {
 
       const { data: target } = await admin
         .from('recruitment_members')
-        .select('id, full_name, student_id, gpax, member_submitted_at, member_status, review_note')
+        .select('id, full_name, student_id, gpax, member_submitted_at, member_status, review_note, doc_grade_path, doc_conduct_path, doc_consent_path')
         .eq('id', targetId)
         .eq('party_id', myParty.id)
         .maybeSingle();
@@ -1813,7 +2186,16 @@ Deno.serve(async (req) => {
       if (dlErr || !blob) {
         return fail('ไม่พบไฟล์ที่อัปโหลดในระบบ กรุณาลองอัปโหลดใหม่อีกครั้ง', 404);
       }
-      const fileBytes = new Uint8Array(await blob.arrayBuffer());
+      const rawBuf = await blob.arrayBuffer();
+      if (rawBuf.byteLength === 0) {
+        await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+        return fail('ไฟล์ที่อัปโหลดว่างเปล่า (0 ไบต์) กรุณาเลือกไฟล์ใหม่อีกครั้ง', 422);
+      }
+      if (rawBuf.byteLength > 10 * 1024 * 1024) {
+        await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+        return fail('ไฟล์มีขนาดใหญ่เกิน 10 MB กรุณาลดขนาดไฟล์แล้วอัปโหลดใหม่', 422);
+      }
+      const fileBytes = new Uint8Array(rawBuf);
       const ext = path.split('.').pop()?.toLowerCase() || '';
       const mimeType = ext === 'pdf'
         ? 'application/pdf'
@@ -1823,33 +2205,74 @@ Deno.serve(async (req) => {
         ? 'image/webp'
         : 'image/jpeg';
 
-      const result = await verifyDocumentWithGemini({
-        fileBytes,
-        mimeType,
-        docType: docType as 'grade' | 'conduct',
-        expectedName: String(target.full_name || ''),
-        expectedStudentId: String(target.student_id || ''),
-        expectedGpax,
-        minGpax: Number(settings.min_gpax ?? 3.0),
-      });
+      const result: DocVerifyResult = docType === 'consent'
+        ? {
+            passed: true,
+            status: 'verified',
+            message: 'อัปโหลดหนังสือยินยอมผู้ปกครองเรียบร้อยแล้ว',
+          }
+        : await verifyDocumentWithGemini({
+            fileBytes,
+            mimeType,
+            docType: docType as 'grade' | 'conduct',
+            expectedName: String(target.full_name || ''),
+            expectedStudentId: String(target.student_id || ''),
+            expectedGpax,
+            minGpax: Number(settings.min_gpax ?? 3.0),
+          });
 
       if (!result.passed) {
         await admin.storage.from(BUCKET).remove([path]).catch(() => {});
         return jsonResponse({ error: result.message, verification: result }, 422);
       }
 
-      if (result.status === 'warning') {
-        const tag = docType === 'grade' ? '[AI เตือน: ปพ. อ่านไม่ชัด รอตรวจซ้ำ]' : '[AI เตือน: ใบรับรองอ่านไม่ชัด รอตรวจซ้ำ]';
-        const prevNote = String(target.review_note || '').trim();
-        if (!prevNote.includes(tag)) {
-          await admin
-            .from('recruitment_members')
-            .update({ review_note: prevNote ? `${prevNote}\n${tag}` : tag, updated_at: new Date().toISOString() })
-            .eq('id', target.id);
-        }
+      const docField = docType === 'grade'
+        ? 'doc_grade_path'
+        : docType === 'conduct'
+        ? 'doc_conduct_path'
+        : 'doc_consent_path';
+      const docStatusField = docType === 'grade'
+        ? 'doc_grade_status'
+        : docType === 'conduct'
+        ? 'doc_conduct_status'
+        : 'doc_consent_status';
+      const prevPath = docType === 'grade'
+        ? target.doc_grade_path
+        : docType === 'conduct'
+        ? target.doc_conduct_path
+        : target.doc_consent_path;
+
+      const docPatch: Record<string, unknown> = {
+        [docField]: path,
+        [docStatusField]: 'pending',
+        updated_at: new Date().toISOString(),
+      };
+      if (target.review_note && String(target.review_note).includes('[AI เตือน:')) {
+        docPatch.review_note = stripAiWarningTags(target.review_note);
       }
 
-      return jsonResponse({ verification: result });
+      const { error: updErr } = await admin
+        .from('recruitment_members')
+        .update(docPatch)
+        .eq('id', target.id);
+      if (updErr) {
+        await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+        throw updErr;
+      }
+
+      if (prevPath && prevPath !== path && isValidMemberStoragePath(prevPath, myParty.id, target.id)) {
+        await admin.storage.from(BUCKET).remove([prevPath]).catch(() => {});
+      }
+
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'member',
+        action: 'verify_doc',
+        partyId: myParty.id,
+        memberId: target.id,
+      });
+
+      return jsonResponse({ verification: result, state: await loadMyState() });
     }
 
     if (action === 'get_doc_url') {
@@ -1892,6 +2315,13 @@ Deno.serve(async (req) => {
             .eq('party_id', myParty.id),
         ),
       );
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'member',
+        action: 'reorder_members',
+        partyId: myParty.id,
+        memberId: null,
+      });
       return jsonResponse(await loadMyState());
     }
 
@@ -1950,31 +2380,77 @@ Deno.serve(async (req) => {
       }
 
       const nowIso = new Date().toISOString();
+      const isResubmit = existingMember.member_status === 'revision_requested';
+      const submitPatch: Record<string, unknown> = {
+        member_submitted_at: nowIso,
+        member_status: 'pending',
+        review_note: '',
+        updated_at: nowIso,
+      };
+      if (existingMember.doc_grade_status === 'revision_requested') submitPatch.doc_grade_status = 'pending';
+      if (existingMember.doc_conduct_status === 'revision_requested') submitPatch.doc_conduct_status = 'pending';
+      if (existingMember.doc_consent_status === 'revision_requested') submitPatch.doc_consent_status = 'pending';
+      if (isResubmit && existingMember.clause14_checks && typeof existingMember.clause14_checks === 'object' && !Array.isArray(existingMember.clause14_checks)) {
+        const cleanedChecks = { ...(existingMember.clause14_checks as Record<string, unknown>) };
+        delete cleanedChecks.overall;
+        submitPatch.clause14_checks = cleanedChecks;
+      }
+
       const { error: smErr } = await admin
         .from('recruitment_members')
-        .update({
-          member_submitted_at: nowIso,
-          member_status: 'pending',
-          updated_at: nowIso,
-        })
+        .update(submitPatch)
         .eq('id', existingMember.id);
       if (smErr) throw smErr;
 
       const memberDisplayName = `${existingMember.prefix || ''}${existingMember.full_name || ''}`.trim() || userEmail;
-      await sendRecruitmentEmail({
-        to: userEmail,
-        subject: `[SWSC] ยืนยันการส่งใบสมัครส่วนตัว — พรรค "${myParty.party_name}"`,
-        htmlBody: buildRecruitmentEmailHtml({
-          badgeText: 'ส่งใบสมัครส่วนตัวแล้ว',
-          badgeBg: '#ede9fe',
-          badgeColor: '#5b21b6',
-          title: 'ระบบได้รับใบสมัครส่วนตัวของคุณเรียบร้อยแล้ว',
-          greeting: `เรียน ${memberDisplayName}`,
-          bodyHtml: `<p style="margin:0 0 8px;">คุณได้ยืนยันและส่งใบสมัครส่วนตัวเข้าสังกัดพรรค <strong>${escapeEmailHtml(myParty.party_name)}</strong> ในตำแหน่ง <strong>${escapeEmailHtml(existingMember.position_label || existingMember.position_key)}</strong> เรียบร้อยแล้ว</p><p style="margin:0;">ขั้นตอนถัดไป: รอให้สมาชิกครบ ${Number(settings.target_member_count || 29)} คน และให้หัวหน้าพรรคกดส่งใบสมัครพรรครวมให้คณะกรรมการสภานักเรียนตรวจสอบ</p>`,
-          ctaLabel: 'ตรวจสอบสถานะในระบบ',
-          ctaUrl: APPLY_PORTAL_URL,
+      const emailTasks: Array<Promise<{ sent: boolean; error?: string }>> = [
+        sendRecruitmentEmail({
+          to: userEmail,
+          subject: isResubmit
+            ? `[SWSC] ยืนยันการส่งใบสมัครที่แก้ไขใหม่ — พรรค "${myParty.party_name}"`
+            : `[SWSC] ยืนยันการส่งใบสมัครส่วนตัว — พรรค "${myParty.party_name}"`,
+          htmlBody: buildRecruitmentEmailHtml({
+            badgeText: isResubmit ? 'ส่งแก้ไขใบสมัครแล้ว' : 'ส่งใบสมัครส่วนตัวแล้ว',
+            badgeBg: '#ede9fe',
+            badgeColor: '#5b21b6',
+            title: isResubmit
+              ? 'ระบบได้รับใบสมัครที่แก้ไขใหม่ของคุณเรียบร้อยแล้ว'
+              : 'ระบบได้รับใบสมัครส่วนตัวของคุณเรียบร้อยแล้ว',
+            greeting: `เรียน ${memberDisplayName}`,
+            bodyHtml: `<p style="margin:0 0 8px;">คุณได้ยืนยันและส่งใบสมัครส่วนตัวเข้าสังกัดพรรค <strong>${escapeEmailHtml(myParty.party_name)}</strong> ในตำแหน่ง <strong>${escapeEmailHtml(existingMember.position_label || existingMember.position_key)}</strong> เรียบร้อยแล้ว</p><p style="margin:0;">ขั้นตอนถัดไป: รอให้สมาชิกครบ ${Number(settings.target_member_count || 29)} คน และให้หัวหน้าพรรคกดส่งใบสมัครพรรครวมให้คณะกรรมการสภานักเรียนตรวจสอบ</p>`,
+            ctaLabel: 'ตรวจสอบสถานะในระบบ',
+            ctaUrl: APPLY_PORTAL_URL,
+          }),
         }),
+      ];
+      if (isResubmit) {
+        emailTasks.push(
+          sendRecruitmentEmail({
+            to: ADMIN_NOTIFY_EMAIL,
+            subject: `[SWSC Admin] ผู้สมัครส่งใบสมัครแก้ไขใหม่แล้ว: ${memberDisplayName} (พรรค "${myParty.party_name}")`,
+            htmlBody: buildRecruitmentEmailHtml({
+              badgeText: 'ส่งแก้ไขใบสมัครแล้ว',
+              badgeBg: '#ede9fe',
+              badgeColor: '#5b21b6',
+              title: `${memberDisplayName} ส่งใบสมัครที่แก้ไขกลับมาแล้ว`,
+              greeting: 'เรียน คณะกรรมการสภานักเรียน',
+              bodyHtml: `<p style="margin:0 0 8px;"><strong>ผู้สมัคร:</strong> ${escapeEmailHtml(memberDisplayName)} (${escapeEmailHtml(userEmail)})<br/><strong>พรรค:</strong> ${escapeEmailHtml(myParty.party_name)}<br/><strong>ตำแหน่ง:</strong> ${escapeEmailHtml(existingMember.position_label || existingMember.position_key)}</p><p style="margin:0;">สถานะสมาชิกถูกรีเซ็ตกลับเป็น <strong>รอตรวจ</strong> แล้ว สามารถเข้าตรวจสอบเอกสารในระบบผู้ดูแลได้ทันที</p>`,
+              ctaLabel: 'เปิดหน้า Admin ตรวจใบสมัคร',
+              ctaUrl: ADMIN_RECRUITMENT_URL,
+            }),
+          }),
+        );
+      }
+      await Promise.allSettled(emailTasks);
+
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'member',
+        action: isResubmit ? 'member_resubmitted' : 'submit_member',
+        partyId: myParty.id,
+        memberId: existingMember.id,
       });
+
       return jsonResponse(await loadMyState());
     }
 
@@ -2064,6 +2540,7 @@ Deno.serve(async (req) => {
         .from('recruitment_parties')
         .update({
           status: 'submitted',
+          review_note: '',
           submitted_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
@@ -2084,6 +2561,14 @@ Deno.serve(async (req) => {
           ctaLabel: 'เปิดหน้า Admin ตรวจใบสมัคร',
           ctaUrl: ADMIN_RECRUITMENT_URL,
         }),
+      });
+
+      await broadcastRecruitmentChange({
+        senderId: clientSyncId,
+        scope: 'party',
+        action: 'submit_party',
+        partyId: myParty.id,
+        memberId: null,
       });
 
       return jsonResponse(await loadMyState());

@@ -475,6 +475,14 @@ button, .btn-link {
   height: 5px;
   background: linear-gradient(90deg, var(--gold-400), var(--gold-500));
 }
+.doc-box.is-returned {
+  background: #fff1f2;
+  border-color: #fda4af;
+  box-shadow: 0 8px 25px rgba(190, 18, 60, 0.1);
+}
+.doc-box.is-returned::before {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
 .doc-box-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .doc-box-title { font-weight: 700; font-size: 14.5px; color: var(--purple-700); }
 .doc-box-hint { font-size: 12.5px; color: var(--muted); }
@@ -510,6 +518,7 @@ button, .btn-link {
   box-shadow: var(--shadow-sm);
 }
 .notice-info { background: var(--purple-100); color: var(--purple-800); border: 1px solid #d8b4fe; }
+.notice-warning { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
 .notice-error { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; }
 .notice-success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
 
@@ -1293,6 +1302,100 @@ button, .btn-link {
   flex-shrink: 0;
 }
 .apply-compact-btn:hover { background: rgba(255, 255, 255, 0.24); }
+.apply-compact-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.apply-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.apply-sync-pill.is-live {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  border-color: rgba(110, 231, 183, 0.45);
+}
+.apply-sync-pill.is-polling {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fde68a;
+  border-color: rgba(253, 230, 138, 0.35);
+}
+
+/* ── Prominent Revision / Returned Callout Banner ── */
+.apply-revision-banner {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff1f2 0%, #fffbeb 100%);
+  border: 2px solid #fda4af;
+  box-shadow: 0 10px 26px rgba(190, 18, 60, 0.1);
+  color: #881337;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.apply-revision-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 15.5px;
+  color: #9f1239;
+}
+.apply-revision-summary {
+  margin: 0;
+  font-size: 13.8px;
+  font-weight: 600;
+  color: #881337;
+  line-height: 1.55;
+}
+.apply-revision-note {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #fecdd3;
+  font-size: 13.5px;
+  color: #881337;
+  line-height: 1.55;
+}
+.apply-revision-docs {
+  padding-top: 8px;
+  border-top: 1px dashed #fda4af;
+}
+.apply-revision-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.apply-revision-doc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #fecdd3;
+  font-size: 13px;
+  color: #18181b;
+}
+.apply-table tr.is-returned td {
+  background: #fff5f6;
+}
+.apply-member-card.is-returned {
+  background: #fff5f6;
+  border-color: #fda4af;
+}
 
 /* ── 4-Step Application Wizard & 2-Tier Autosave ── */
 .wizard-shell {
