@@ -1985,12 +1985,12 @@ export default function RecruitmentAdminPage() {
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                           <div style={{ border: '1px solid #e9dff2', borderRadius: 10, padding: 10, textAlign: 'center', background: '#faf5ff' }}>
                             <div style={{ fontSize: 12, fontWeight: 700, color: '#4a1270', marginBottom: 4 }}>ลายเซ็นผู้ปกครอง</div>
-                            <img src={activeReviewMember.guardian_signature_data} alt="ลายเซ็นผู้ปกครอง" style={{ maxHeight: 74, maxWidth: '100%', objectFit: 'contain' }} />
+                            <img src={activeReviewMember.guardian_signature_data} alt="ลายเซ็นผู้ปกครอง" style={{ height: 76, width: '100%', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
                           </div>
                           {activeReviewMember.student_signature_data && (
                             <div style={{ border: '1px solid #e9dff2', borderRadius: 10, padding: 10, textAlign: 'center', background: '#faf5ff' }}>
                               <div style={{ fontSize: 12, fontWeight: 700, color: '#4a1270', marginBottom: 4 }}>ลายเซ็นนักเรียนผู้สมัคร</div>
-                              <img src={activeReviewMember.student_signature_data} alt="ลายเซ็นนักเรียน" style={{ maxHeight: 74, maxWidth: '100%', objectFit: 'contain' }} />
+                              <img src={activeReviewMember.student_signature_data} alt="ลายเซ็นนักเรียน" style={{ height: 76, width: '100%', objectFit: 'contain', display: 'block', margin: '0 auto' }} />
                             </div>
                           )}
                         </div>

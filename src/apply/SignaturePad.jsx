@@ -4,10 +4,12 @@ import { Check, PenTool, RotateCcw, X } from 'lucide-react';
 
 // Fixed export dimensions matching A4 signature slot ratio (~52mm x 14-18mm)
 // Every signature is re-stroked at the exact same constant pen width (~0.5mm gel pen on A4)
+// and scaled into a balanced target box (568x140) so short names don't blow up larger than longer names.
 const EXPORT_WIDTH = 640;
 const EXPORT_HEIGHT = 220;
-const EXPORT_PAD = 18;
-const NORMALIZED_PEN_WIDTH = 4.2;
+const TARGET_MAX_WIDTH = 568;
+const TARGET_MAX_HEIGHT = 140;
+const NORMALIZED_PEN_WIDTH = 4.0;
 const INK_COLOR = '#1e1b4b';
 
 function renderNormalizedSignaturePng(strokes) {
@@ -30,11 +32,9 @@ function renderNormalizedSignaturePng(strokes) {
 
   const rawW = Math.max(1, maxX - minX);
   const rawH = Math.max(1, maxY - minY);
-  const availW = EXPORT_WIDTH - EXPORT_PAD * 2;
-  const availH = EXPORT_HEIGHT - EXPORT_PAD * 2;
 
-  // Preserve aspect ratio; avoid over-magnifying tiny dots
-  const scale = Math.min(availW / rawW, availH / rawH, 3.2);
+  // Preserve aspect ratio within balanced height/width so short & long names match visually
+  const scale = Math.min(TARGET_MAX_WIDTH / rawW, TARGET_MAX_HEIGHT / rawH, 3.0);
   const drawnW = rawW * scale;
   const drawnH = rawH * scale;
   const offsetX = (EXPORT_WIDTH - drawnW) / 2 - minX * scale;

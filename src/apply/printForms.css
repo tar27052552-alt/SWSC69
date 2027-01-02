@@ -346,10 +346,10 @@
   overflow: visible;
 }
 .app-a4-sig-img-slot img {
-  max-height: 14mm;
-  max-width: 52mm;
+  height: 15mm;
+  width: 44mm;
   object-fit: contain;
-  margin-bottom: -1.5mm;
+  margin-bottom: -2mm;
 }
 .app-a4-sig-row {
   display: flex;
